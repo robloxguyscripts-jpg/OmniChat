@@ -1,7 +1,7 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "OmniChat, a hybrid AI chat client for Windows 11",
   "author": "OmniChat contributors",
   "license": "MIT",
@@ -17,6 +17,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "updater.js",
       "index.html",
       "src/**/*",
       "assets/icon.png",

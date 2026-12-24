@@ -1,9 +1,10 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net } = require('electron');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const updater = require('./updater');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -299,6 +300,31 @@ handleWindowControl('window:toggle-pin', (win) => {
 handleWindowControl('window:close', (win) => win.close());
 handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('auth:browser', signInWithBrowser);
+
+let updating = false;
+async function installUpdate(win) {
+  if (updating) return { status: 'busy' };
+  updating = true;
+  try {
+    const fetcher = (url, options) => net.fetch(url, options);
+    const update = await updater.findUpdate(app.getVersion(), fetcher);
+    if (!update) return { status: 'latest' };
+    // Only the portable exe knows which file to replace.
+    const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+    if (!exe) return { status: 'manual', version: update.version };
+    const downloaded = `${exe}.update`;
+    await updater.download(update, downloaded, fetcher, (percent) => win.webContents.send('update:progress', percent));
+    await updater.swapAndRestart(downloaded, exe);
+    saveLogin();
+    setTimeout(() => app.quit(), 300);
+    return { status: 'restarting' };
+  } catch (error) {
+    return { status: 'error', message: error.message };
+  } finally {
+    updating = false;
+  }
+}
+handleWindowControl('update:install', installUpdate);
 
 ipcMain.handle('app:configure', (event, options) => {
   if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;

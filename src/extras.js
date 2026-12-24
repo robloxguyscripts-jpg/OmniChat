@@ -96,7 +96,7 @@ async function checkForUpdate(manual) {
     }
     const banner = $('#updateBanner');
     banner.querySelector('span').textContent = `OmniChat ${release.tag_name} is available`;
-    banner.querySelector('a').href = release.html_url.startsWith('https://github.com/') ? release.html_url : '#';
+    $('#updateBtn').classList.add('active');
     banner.classList.add('show');
     if (manual) app.closeOverlays();
   } catch (error) {
@@ -193,6 +193,25 @@ function insertPrompt(i) {
   input.focus();
 }
 
+// Downloads the new exe and restarts into it.
+async function installUpdate() {
+  const button = $('#updateBtn');
+  if (button.disabled || !window.omni) return;
+  const label = button.querySelector('span');
+  button.disabled = true;
+  label.textContent = 'Checking';
+  const result = await window.omni.installUpdate();
+  if (result?.status === 'restarting') {
+    label.textContent = 'Restarting';
+    return;
+  }
+  button.disabled = false;
+  label.textContent = 'Update';
+  if (result?.status === 'latest') app.toast('You have the latest version.');
+  else if (result?.status === 'manual') window.open('https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest');
+  else if (result?.status === 'error') app.toast(`Update failed: ${result.message}`);
+}
+
 /* ---------- sign in through the web browser ---------- */
 
 async function browserSignIn() {
@@ -272,7 +291,10 @@ export async function initExtras(hooks) {
   window.omni?.onAuthPopup(() => { $('#authHelp').hidden = !!window.puter?.auth?.isSignedIn?.(); });
   document.querySelectorAll('[data-browser-signin]').forEach((button) => button.addEventListener('click', browserSignIn));
   $('#authHelpClose').addEventListener('click', () => { $('#authHelp').hidden = true; });
-  $('#updateBanner button').addEventListener('click', () => $('#updateBanner').classList.remove('show'));
+  $('#updateBtn').addEventListener('click', installUpdate);
+  $('[data-update]').addEventListener('click', installUpdate);
+  window.omni?.onUpdateProgress((percent) => { $('#updateBtn span').textContent = `${percent}%`; });
+  $('#updateLater').addEventListener('click', () => $('#updateBanner').classList.remove('show'));
 
   app.version = await window.omni?.version();
   applyNative();

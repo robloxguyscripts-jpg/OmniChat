@@ -532,6 +532,9 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 .auth-help .btn { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; }
 .auth-help i { color: var(--accent); }
 
+#updateBtn { margin-right: 4px; align-self: center; }
+#updateBtn:disabled { opacity: 0.8; color: var(--accent); }
+
 /* Edge polish */
 .composer-wrap { position: relative; container-type: inline-size; }
 .jump-btn { bottom: calc(100% + 8px); z-index: 5; }

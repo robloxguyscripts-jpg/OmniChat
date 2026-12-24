@@ -41,7 +41,7 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 **App**
 - `Ctrl+Shift+Space` opens OmniChat from anywhere; optional keep-in-tray
 - Backup and restore of chats and preferences
-- Tells you when a new release is out
+- **Update** button at the top: downloads the new release, checks its SHA-256 and restarts into it
 
 **Chats**
 - Search inside messages with jump to the match, pin, rename, branch, regenerate, edit and resend, export to Markdown
@@ -122,6 +122,7 @@ Electron and electron-builder, plain HTML, CSS and JavaScript (no framework), Pu
 OmniChat/
   main.js            window, loopback server, popups, permissions
   preload.js         window controls over IPC
+  updater.js         self-update for the portable exe
   index.html         markup and Content Security Policy
   src/
     app.js           UI state, chats, streaming, events

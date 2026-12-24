@@ -34,6 +34,7 @@
       <button class="tool-btn no-drag spot" id="arenaBtn" title="Arena compare: ask two models at once" aria-pressed="false"><i class="ph ph-columns"></i><span>Arena</span></button>
     </div>
     <div class="title-tools no-drag">
+      <button class="tool-btn" id="updateBtn" title="Check for updates"><i class="ph ph-arrows-clockwise"></i><span>Update</span></button>
       <button class="icon-btn" id="toolBtn" title="Toolbox: prompts, backup, ranking, app"><i class="ph ph-toolbox"></i></button>
       <button class="icon-btn" id="canvasBtn" title="Live Canvas (Ctrl+\)"><i class="ph ph-frame-corners"></i></button>
       <button class="icon-btn" id="drawerBtn" title="Customize"><i class="ph ph-sliders-horizontal"></i></button>
@@ -203,7 +204,7 @@
     </div>
   </div>
 
-  <div class="update-banner" id="updateBanner"><i class="ph-fill ph-sparkle"></i><span></span><a class="btn primary" target="_blank" rel="noopener">Download</a><button class="icon-btn" title="Later"><i class="ph ph-x"></i></button></div>
+  <div class="update-banner" id="updateBanner"><i class="ph-fill ph-sparkle"></i><span></span><button class="btn primary" data-update>Update now</button><button class="icon-btn" id="updateLater" title="Later"><i class="ph ph-x"></i></button></div>
 
   <div class="auth-help" id="authHelp" hidden><button class="btn" data-browser-signin><i class="ph ph-globe"></i> Window not working? Click here</button><button class="icon-btn" id="authHelpClose" title="Dismiss"><i class="ph ph-x"></i></button></div>
 
