@@ -28,6 +28,9 @@
       "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
       "!node_modules/@napi-rs/**"
     ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "directories": {
       "output": "dist"
     },

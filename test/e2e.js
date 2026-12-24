@@ -58,7 +58,7 @@ async function run(win) {
   await js(`$('#updateCheck').click();await wait(800);`);
   check('update banner', await js(`return $('#updateBanner').classList.contains('show') && $('#updateBanner span').textContent.includes('v99.0.0') || $('#updateBanner').outerHTML`));
   await shot('update');
-  check('hotkey registered', globalShortcut.isRegistered('Control+Shift+Space'));
+  check('hotkey registered', globalShortcut.isRegistered('CommandOrControl+Shift+Space'));
   await js(`$('#updateBanner button').click();$('#toolBtn').click();await wait(300);$('[data-tool="app"]').click();if (window.omni.platform !== 'linux') $('[data-pref="keepInTray"]').click();await wait(300);$('#toolClose').click();`);
 
   await js(`$('#arenaBtn').click();`);

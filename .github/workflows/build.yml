@@ -16,7 +16,6 @@ jobs:
         include:
           - { name: windows, os: windows-latest, args: --win }
           - { name: mac-arm64, os: macos-latest, args: --mac --arm64 }
-          - { name: mac-x64, os: macos-15-intel, args: --mac --x64 }
           - { name: linux, os: ubuntu-latest, args: --linux }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
