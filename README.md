@@ -4,6 +4,12 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 
 **Use Puter.js free credit:** sign in with a Puter account and chat with Claude, Gemini, GPT and Gemma models on its free allowance, with no API key. Heavier models use the credit up faster; [how sign-in works](#signing-in-with-puter).
 
+## Demo
+
+[![OmniChat feature showcase](docs/showcase.gif)](docs/omnichat-showcase.mp4)
+
+*30-second animated showcase (screens are illustrative). Click for the [full-quality video](docs/omnichat-showcase.mp4).*
+
 ![OmniChat with the model menu open](docs/screenshot.png)
 
 ## Download
