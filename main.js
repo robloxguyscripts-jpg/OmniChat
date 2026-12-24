@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,6 +24,11 @@ const ROUTES = {
   '/src/voice.js': 'src/voice.js',
   '/src/files.js': 'src/files.js',
   '/src/catalog.js': 'src/catalog.js',
+  '/src/extras.js': 'src/extras.js',
+  '/src/documents.js': 'src/documents.js',
+  '/vendor/pdf.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',
+  '/vendor/pdf.worker.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
+  '/vendor/mammoth.js': 'node_modules/mammoth/mammoth.browser.min.js',
   '/vendor/marked.js': 'node_modules/marked/lib/marked.umd.js',
   '/vendor/purify.js': 'node_modules/dompurify/dist/purify.min.js',
   '/vendor/highlight.js': 'node_modules/@highlightjs/cdn-assets/highlight.min.js'
@@ -32,11 +37,41 @@ const ROUTES = {
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8'
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8'
 };
 
 let mainWindow = null;
 let server = null;
+let tray = null;
+let quitting = false;
+let keepInTray = false;
+const HOTKEY = 'Control+Shift+Space';
+
+function showWindow() {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+// The hotkey shows the window, or puts it away when it is already in front.
+function toggleWindow() {
+  if (mainWindow?.isVisible() && mainWindow.isFocused()) mainWindow.minimize();
+  else showWindow();
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets/icon.png')).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip('OmniChat');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open OmniChat', click: showWindow },
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() }
+  ]));
+  tray.on('click', showWindow);
+}
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -170,7 +205,13 @@ function createWindow() {
   mainWindow.on('maximize', sendState);
   mainWindow.on('unmaximize', sendState);
   contents.on('did-finish-load', sendState);
-  mainWindow.on('close', saveLogin);
+  mainWindow.on('close', (event) => {
+    saveLogin();
+    if (keepInTray && tray && !quitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -209,15 +250,21 @@ handleWindowControl('window:toggle-pin', (win) => {
   return win.isAlwaysOnTop();
 });
 handleWindowControl('window:close', (win) => win.close());
+handleWindowControl('app:version', () => app.getVersion());
+
+ipcMain.handle('app:configure', (event, options) => {
+  if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;
+  keepInTray = options?.keepInTray === true;
+  globalShortcut.unregisterAll();
+  const hotkeyOk = options?.hotkey === true && globalShortcut.register(HOTKEY, toggleWindow);
+  return { hotkeyOk };
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on('second-instance', showWindow);
+  app.on('before-quit', () => { quitting = true; });
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
@@ -230,10 +277,13 @@ if (!app.requestSingleInstanceLock()) {
     }
     restrictPermissions();
     createWindow();
+    createTray();
   });
 
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    tray?.destroy();
     saveLogin();
     server?.close();
   });

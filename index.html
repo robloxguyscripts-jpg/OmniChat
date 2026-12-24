@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://js.puter.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://unpkg.com https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src *; frame-src 'self' https://puter.com https://*.puter.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; script-src 'self' https://js.puter.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://unpkg.com https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src *; frame-src 'self' https://puter.com https://*.puter.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OmniChat</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -34,6 +34,7 @@
       <button class="tool-btn no-drag spot" id="arenaBtn" title="Arena compare: ask two models at once" aria-pressed="false"><i class="ph ph-columns"></i><span>Arena</span></button>
     </div>
     <div class="title-tools no-drag">
+      <button class="icon-btn" id="toolBtn" title="Toolbox: prompts, backup, ranking, app"><i class="ph ph-toolbox"></i></button>
       <button class="icon-btn" id="canvasBtn" title="Live Canvas (Ctrl+\)"><i class="ph ph-frame-corners"></i></button>
       <button class="icon-btn" id="drawerBtn" title="Customize"><i class="ph ph-sliders-horizontal"></i></button>
     </div>
@@ -55,6 +56,7 @@
         </label>
         <nav class="chat-list" id="chatList"></nav>
         <div class="sidebar-foot">
+          <button class="credit spot" id="creditChip" title="Puter credit. Click to refresh." hidden><i class="ph-fill ph-lightning"></i><span></span><div class="meter"><i></i></div></button>
           <button class="foot-btn" id="settingsBtn"><i class="ph ph-gear-six"></i><span>Settings and API keys</span></button>
         </div>
       </div>
@@ -77,12 +79,16 @@
         <div class="custom-persona" id="customPersona">
           <textarea id="customPrompt" rows="3" placeholder="Describe how the assistant should behave. Saved automatically."></textarea>
         </div>
+        <div class="slash-menu" id="slashMenu"></div>
+        <div class="folder-chip" id="folderChip" hidden><i class="ph-fill ph-folder-open"></i><span></span><button type="button" title="Remove folder"><i class="ph ph-x"></i></button></div>
         <div class="dock spot">
           <div class="attachments" id="attachments"></div>
           <textarea id="input" rows="1" placeholder="Message OmniChat"></textarea>
           <div class="dock-row">
             <button class="icon-btn" id="attachBtn" title="Attach files"><i class="ph ph-paperclip"></i></button>
             <input type="file" id="fileInput" multiple hidden>
+            <button class="icon-btn" id="folderBtn" title="Chat with a folder"><i class="ph ph-folder-open"></i></button>
+            <input type="file" id="folderInput" webkitdirectory hidden>
             <button class="icon-btn" id="micBtn" title="Voice to text"><i class="ph ph-microphone"></i></button>
             <span class="bars" id="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
             <span class="counter" id="counter"></span>
@@ -183,6 +189,21 @@
       </div>
     </form>
   </div>
+
+  <div class="overlay" id="toolOverlay">
+    <div class="modal toolbox" role="dialog" aria-label="Toolbox">
+      <div class="modal-head">
+        <div><h2>Toolbox</h2><p>Prompts, backups, model ranking and app options.</p></div>
+        <button type="button" class="icon-btn" id="toolClose" title="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-tabs"><div class="segmented" id="toolTabs" role="tablist"><span class="thumb"></span>
+        <button type="button" data-tool="prompts">Prompts</button><button type="button" data-tool="backup">Backup</button><button type="button" data-tool="ranking">Ranking</button><button type="button" data-tool="app">App</button>
+      </div></div>
+      <div class="modal-body" id="toolBody"></div>
+    </div>
+  </div>
+
+  <div class="update-banner" id="updateBanner"><i class="ph-fill ph-sparkle"></i><span></span><a class="btn primary" target="_blank" rel="noopener">Download</a><button class="icon-btn" title="Later"><i class="ph ph-x"></i></button></div>
 
   <div class="drop-overlay" id="dropOverlay"><div><i class="ph-bold ph-upload-simple"></i><strong>Drop to attach</strong><span id="dropHint"></span></div></div>
 

@@ -27,11 +27,24 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 - **Arena compare**: one prompt, two models, side by side
 - **Live Canvas**: preview and edit HTML, CSS, JavaScript and Markdown, with desktop and mobile viewports
 - Markdown with syntax highlighting, copy buttons and inline HTML preview
-- Attach images and text/code files by paperclip, drag-and-drop or `Ctrl+V`
+- **Folder chat**: share a project folder with a chat (build folders and likely secret files are skipped)
+- Attach images, PDF, Word and text/code files by paperclip, drag-and-drop or `Ctrl+V`
 - Voice input with live audio bars, plus a character and token estimate
 
+- **Prompt library**: type `/` to insert a saved prompt
+- **Arena voting** with your own model ranking
+
+**Credit and control**
+- Puter credit meter and an estimated cost under each reply
+- Retry any reply with another model; a failed reply offers a cheaper one
+
+**App**
+- `Ctrl+Shift+Space` opens OmniChat from anywhere; optional keep-in-tray
+- Backup and restore of chats and preferences
+- Tells you when a new release is out
+
 **Chats**
-- Search, pin, rename, branch, regenerate, edit and resend, export to Markdown
+- Search inside messages with jump to the match, pin, rename, branch, regenerate, edit and resend, export to Markdown
 - Personas: Default, Concise, Senior Coder, Creative, Custom
 - Accent colors, font size, animation speed, reduced motion, temperature
 
@@ -88,6 +101,8 @@ Open **Settings and API keys**, choose a provider tab, paste the key, list the m
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+Shift+Space` | Show or minimize OmniChat from anywhere |
+| `/` | Prompt library |
 | `Ctrl+K` | Command and model palette |
 | `Ctrl+N` | New chat |
 | `Ctrl+B` | Toggle sidebar |
@@ -97,7 +112,7 @@ Open **Settings and API keys**, choose a provider tab, paste the key, list the m
 
 ## Tech stack
 
-Electron and electron-builder, plain HTML, CSS and JavaScript (no framework), Puter.js, [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify), [highlight.js](https://github.com/highlightjs/highlight.js), [Phosphor Icons](https://phosphoricons.com/), Inter and JetBrains Mono.
+Electron and electron-builder, plain HTML, CSS and JavaScript (no framework), Puter.js, [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify), [highlight.js](https://github.com/highlightjs/highlight.js), [PDF.js](https://github.com/mozilla/pdf.js), [Mammoth](https://github.com/mwilliamson/mammoth.js), [Phosphor Icons](https://phosphoricons.com/), Inter and JetBrains Mono.
 
 ## Project structure
 
@@ -116,6 +131,8 @@ OmniChat/
     markdown.js      rendering and sanitizing
     appearance.js    theming and motion
     store.js         localStorage persistence
+    extras.js        toolbox, prompts, backup, credit meter, updates
+    documents.js     PDF, Word and folder reading
     voice.js         recording and transcription
     styles.css
   assets/icon.png
@@ -126,6 +143,8 @@ OmniChat/
 
 - Chats, settings and API keys are stored on your PC. Keys are **unencrypted**, and the Puter.js script runs in the same page, so use keys with spending limits.
 - Prompts and attachments are sent to the provider that serves the selected model.
+- Reply costs are estimates from text length and list prices, not Puter's billing.
+- At startup the app asks GitHub for the latest release; you can turn that off under Toolbox, App.
 - An internet connection is needed for Puter.js, icons and fonts.
 - Voice input usually falls back to Puter transcription, as Electron lacks a speech recognition backend.
 - The app serves its UI from `127.0.0.1:47615`; that port must be free.

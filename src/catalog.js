@@ -13,7 +13,10 @@ function toEntry(model) {
     id: model.id,
     name: model.name || model.id,
     source: model.provider || '',
+    aliases: model.aliases || [],
     heavy: output >= HEAVY_CENTS,
+    // US dollars per million tokens.
+    rates: [perMillion(model.input_cost_key) / 100, output / 100],
     price: `$${(perMillion(model.input_cost_key) / 100).toFixed(2)} in / $${(output / 100).toFixed(2)} out per 1M`,
     images: model.modalities?.input ? model.modalities.input.includes('image') : undefined
   };

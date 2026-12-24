@@ -477,6 +477,57 @@ html.reduce-motion .thinking span { animation-duration: 1.2s !important; }
 .catalog-row { display: flex; align-items: center; gap: 4px; }
 .catalog .menu-name { white-space: normal; }
 
+/* Flashy shell shared by every dialog, the drawer and the toolbox */
+.overlay .modal, .overlay .palette { border: 1px solid transparent; background: linear-gradient(var(--side), var(--side)) padding-box, linear-gradient(135deg, var(--accent), rgba(255, 255, 255, 0.08) 45%, #A86EFF) border-box; box-shadow: var(--edge), 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 50px rgba(var(--accent-rgb), 0.25); }
+.modal-head h2, .drawer-head h2 { background: linear-gradient(120deg, var(--accent), #A86EFF); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.drawer { border-left-color: rgba(var(--accent-rgb), 0.45); background-image: radial-gradient(420px 260px at 100% 0%, rgba(var(--accent-rgb), 0.16), transparent 70%); }
+.modal input:not([type]):focus, .modal input[type="text"]:focus, .modal input[type="password"]:focus, .tool-form textarea:focus { border-color: var(--accent); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.3); }
+.btn.primary { background: linear-gradient(120deg, var(--accent), #A86EFF); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.35); }
+.check input[type="checkbox"] { appearance: none; flex: none; position: relative; width: 32px; height: 18px; border-radius: 99px; border: 1px solid var(--line); background: var(--raised); cursor: pointer; transition: background-color calc(0.25s * var(--t)), box-shadow calc(0.25s * var(--t)); }
+.check input[type="checkbox"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform calc(0.3s * var(--t)) var(--spring); }
+.check input[type="checkbox"]:checked { background: linear-gradient(120deg, var(--accent), #A86EFF); box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.5); }
+.check input[type="checkbox"]:checked::after { transform: translateX(14px); background: #fff; }
+
+/* Toolbox */
+.modal.toolbox { width: 560px; max-width: calc(100% - 32px); height: 540px; max-height: calc(100% - 32px); display: flex; flex-direction: column; }
+.toolbox .modal-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 20px; }
+.toolbox .modal-body > * { flex: none; }
+.tool-note, .tool-card > span, .tool-text span { font-size: 12px; color: var(--muted); }
+.tool-row, .tool-card { border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: var(--edge); }
+.tool-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.tool-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; font-size: 13px; }
+.tool-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tool-text > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-form { display: flex; flex-direction: column; gap: 8px; }
+.tool-form input, .tool-form textarea { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); resize: vertical; user-select: text; }
+.tool-form .btn { align-self: flex-end; }
+.rank > b { width: 22px; text-align: center; color: var(--accent); }
+.rank > em { font: 600 13px var(--mono); }
+.meter { height: 5px; width: 100%; border-radius: 9px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #A86EFF); transition: width calc(0.6s * var(--t)) var(--spring); }
+
+/* Credit meter, prompt menu, folder chip, votes, search hits, update banner */
+.credit { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; width: 100%; margin-bottom: 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); font-size: 11.5px; text-align: left; }
+.credit > i { color: var(--accent); }
+.credit.low > i { color: #FF5A6E; }
+.credit.low .meter i { background: #FF5A6E; }
+.slash-menu { display: none; position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 12; max-height: 260px; overflow-y: auto; padding: 6px; border-radius: 14px; border: 1px solid rgba(var(--accent-rgb), 0.5); background: var(--raised); box-shadow: var(--edge), 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 30px rgba(var(--accent-rgb), 0.2); }
+.slash-menu.open { display: block; }
+.folder-chip { width: fit-content; display: flex; align-items: center; gap: 8px; align-self: flex-start; margin-bottom: 6px; padding: 4px 6px 4px 12px; border-radius: 99px; border: 1px solid rgba(var(--accent-rgb), 0.45); background: rgba(var(--accent-rgb), 0.1); font-size: 12px; }
+.folder-chip > i { color: var(--accent); }
+.act.won, .act.won i { color: #F2B544; }
+.cost { align-self: center; margin-left: 6px; font: 10.5px var(--mono); color: var(--faint); }
+.fallback { margin-top: 8px; }
+.chat-row:has(small) { height: auto; min-height: 33px; padding-block: 5px; flex: none; }
+.chat-title small { display: block; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius: 3px; }
+.message.found { animation: found 1.6s ease-out forwards; border-radius: 6px; outline: 2px solid transparent; outline-offset: 8px; }
+@keyframes found { 0%, 35% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
+.update-banner { position: fixed; right: 18px; bottom: 18px; z-index: 35; display: none; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 14px; border: 1px solid rgba(var(--accent-rgb), 0.55); background: var(--raised); box-shadow: var(--edge), 0 0 40px rgba(var(--accent-rgb), 0.3); font-size: 13px; }
+.update-banner.show { display: flex; }
+.update-banner > i { color: var(--accent); }
+.update-banner a { display: flex; align-items: center; text-decoration: none; }
+
 /* Edge polish */
 .composer-wrap { position: relative; container-type: inline-size; }
 .jump-btn { bottom: calc(100% + 8px); z-index: 5; }

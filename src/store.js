@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS = {
   customModels: ''
 };
 
-const DEFAULT_PREFS = {
+export const DEFAULT_PREFS = {
   model: 'puter|claude-sonnet-5-6',
   persona: 'default',
   customPrompt: '',
@@ -53,7 +53,16 @@ const DEFAULT_PREFS = {
   useTemperature: false,
   temperature: 0.7,
   canvasWidth: 500,
-  added: []
+  added: [],
+  prompts: [
+    { id: 'explain', title: 'explain', text: 'Explain this simply, with one example:\n\n' },
+    { id: 'review', title: 'review', text: 'Review this code. List real bugs first, then improvements:\n\n' },
+    { id: 'summarize', title: 'summarize', text: 'Summarize the key points in a short list:\n\n' }
+  ],
+  votes: {},
+  hotkey: true,
+  keepInTray: false,
+  autoUpdateCheck: true
 };
 
 export const uid = () => crypto.randomUUID();

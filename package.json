@@ -1,7 +1,7 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OmniChat, a hybrid AI chat client for Windows 11",
   "author": "OmniChat contributors",
   "license": "MIT",
@@ -19,8 +19,12 @@
       "preload.js",
       "index.html",
       "src/**/*",
+      "assets/icon.png",
       "node_modules/**/*",
-      "!node_modules/@highlightjs/cdn-assets/{es,languages,styles}/**"
+      "!node_modules/@highlightjs/cdn-assets/{es,languages,styles}/**",
+      "!node_modules/pdfjs-dist/{build,web,types,cmaps,standard_fonts,wasm,image_decoders,iccs}/**",
+      "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
+      "!node_modules/@napi-rs/**"
     ],
     "directories": {
       "output": "dist"
@@ -40,7 +44,9 @@
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.13.0",
     "dompurify": "^3.5.2",
-    "marked": "^18.4.4"
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.4",
+    "pdfjs-dist": "^5.7.284"
   },
   "repository": {
     "type": "git",

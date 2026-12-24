@@ -5,6 +5,8 @@ import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
 import { initCanvas, openCanvas, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
+import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
+import { initExtras, openToolbox, refreshCredit } from './extras.js';
 import { TEXT_EXTENSIONS, IMAGE_TYPES, MAX_TEXT_CHARS, supportsImages, extensionOf, withFiles } from './files.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -30,6 +32,7 @@ const prefs = store.loadPrefs();
 let activeId = chats.some((c) => c.id === prefs.activeChatId) ? prefs.activeChatId : null;
 const streams = new Map(); // messageId -> { chatId, controller, shown }
 let attachments = [];
+let pendingFolder = null; // picked before the chat exists
 let renamingId = null;
 let confirmDeleteId = null;
 let editingId = null;
@@ -188,7 +191,7 @@ function renderSidebar() {
     const confirming = chat.id === confirmDeleteId;
     return `${heading}<div class="chat-row${active ? ' active' : ''}" data-id="${chat.id}" tabindex="0">
       <i class="${icon}"></i>
-      <span class="chat-title">${escapeHtml(chat.title)}</span>
+      <span class="chat-title">${escapeHtml(chat.title)}${snippet(chat, query)}</span>
       <span class="row-actions${confirming ? ' show' : ''}">
         <button data-row="pin" title="${chat.pinned ? 'Unpin' : 'Pin'}"><i class="${chat.pinned ? 'ph-fill' : 'ph'} ph-push-pin-simple"></i></button>
         <button data-row="rename" title="Rename"><i class="ph ph-pencil-simple"></i></button>
@@ -205,6 +208,28 @@ function renderSidebar() {
   }
 }
 
+function snippet(chat, query) {
+  if (!query) return '';
+  const hit = chat.messages.find((m) => m.content.toLowerCase().includes(query));
+  if (!hit) return '';
+  const at = hit.content.toLowerCase().indexOf(query);
+  const before = hit.content.slice(Math.max(0, at - 16), at);
+  const after = hit.content.slice(at + query.length, at + query.length + 40);
+  return `<small>${escapeHtml(before)}<mark>${escapeHtml(hit.content.slice(at, at + query.length))}</mark>${escapeHtml(after)}</small>`;
+}
+
+function jumpToMatch() {
+  const query = $('#searchInput').value.trim().toLowerCase();
+  const hit = query && activeChat()?.messages.find((m) => m.content.toLowerCase().includes(query));
+  if (!hit) return;
+  const el = $(`.message[data-id="${hit.id}"]`);
+  pinnedToBottom = false;
+  el.scrollIntoView({ block: 'center' });
+  el.classList.remove('found');
+  void el.offsetWidth; // restart the flash
+  el.classList.add('found');
+}
+
 function commitRename(save) {
   const chat = chats.find((c) => c.id === renamingId);
   const value = $('.rename-input')?.value.trim();
@@ -219,10 +244,12 @@ function commitRename(save) {
 function selectChat(id) {
   activeId = id;
   editingId = null;
+  pendingFolder = null;
   prefs.activeChatId = id;
   persistPrefs();
   renderSidebar();
   renderThread();
+  renderFolder();
   $('#input').focus();
 }
 
@@ -296,12 +323,38 @@ function messageMarkup(message) {
     body = `<div class="reply"><div class="markdown">${renderMarkdown(text)}</div></div>`;
   }
   const notes = [
-    message.error ? `<div class="error-card"><i class="ph-fill ph-warning-circle"></i><span>${escapeHtml(message.error)}</span></div>` : '',
+      message.error ? `<div class="error-card"><i class="ph-fill ph-warning-circle"></i><span>${escapeHtml(message.error)}</span></div>${fallbackButton(message)}` : '',
     message.stopped ? '<div class="stopped">Stopped</div>' : ''
   ].join('');
-  const actions = streaming ? '' : `<div class="msg-actions">${message.content ? copyButton() : ''}${action('regenerate', 'ph-arrows-clockwise', 'Regenerate')}${action('fork', 'ph-git-fork', 'Branch')}</div>`;
+  const actions = streaming ? '' : `<div class="msg-actions">${message.content ? copyButton() : ''}${action('regenerate', 'ph-arrows-clockwise', 'Regenerate')}${action('retry-with', 'ph-shuffle', 'Retry with')}${action('fork', 'ph-git-fork', 'Branch')}${voteButton(message)}${message.cost === undefined ? '' : `<span class="cost" title="Estimated from text length and list price">≈$${message.cost < 0.01 ? message.cost.toFixed(4) : message.cost.toFixed(2)}</span>`}</div>`;
   const meta = message.arena ? `<div class="msg-meta">${escapeHtml(message.model || '')}</div>` : '';
   return `${meta}${body}${notes}${actions}`;
+}
+
+// After a failure, offer a cheaper free model.
+function fallbackEntry(message) {
+  const models = listModels(settings);
+  const pick = (name) => models.find((m) => m.id === `puter|${name}`);
+  return message.modelId === 'puter|claude-haiku-5-5' ? pick('google/gemini-3.8-flash') : pick('claude-haiku-5-5');
+}
+
+const fallbackButton = (message) => `<button class="btn fallback" data-action="fallback"><i class="ph ph-arrows-clockwise"></i> Retry with ${escapeHtml(fallbackEntry(message).model)} (cheaper)</button>`;
+
+function voteButton(message) {
+  if (!message.arena || !message.content) return '';
+  const won = prefs.votes[message.arena]?.id === message.id;
+  return `<button class="act vote${won ? ' won' : ''}" type="button" data-action="vote"><i class="${won ? 'ph-fill' : 'ph'} ph-trophy"></i><span>${won ? 'Preferred' : 'Prefer this'}</span></button>`;
+}
+
+function vote(message) {
+  const pair = activeChat().messages.filter((m) => m.arena === message.arena);
+  const other = pair.find((m) => m.id !== message.id);
+  if (!other?.content || pair.some((m) => streams.has(m.id))) return toast('Wait for both answers first.');
+  if (other.model === message.model) return toast('Pick two different models to rank them.');
+  if (prefs.votes[message.arena]?.id === message.id) delete prefs.votes[message.arena];
+  else prefs.votes[message.arena] = { id: message.id, winner: message.model, loser: other.model };
+  persistPrefs();
+  pair.forEach(refreshFull);
 }
 
 // An inline caret after the last character, so it never sits on top of text.
@@ -420,7 +473,8 @@ function historyFor(chat, reply, entry) {
   const history = before
     .filter((m) => m.role === 'user' || (m.content && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
     .map((m) => ({ role: m.role, content: withFiles(m.content, m.files), images: vision ? m.images : undefined }));
-  const system = systemPrompt();
+  const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
+  const system = [systemPrompt(), folder].filter(Boolean).join('\n\n');
   if (system) history.unshift({ role: 'system', content: system });
   return history;
 }
@@ -459,6 +513,7 @@ async function run(chat, reply, entry) {
       }
     });
     if (!reply.content) reply.error = 'The model returned an empty response.';
+    else if (entry.provider === 'puter') estimateCost(reply, entry, chat);
   } catch (error) {
     if (signal.aborted) {
       reply.stopped = true;
@@ -476,13 +531,28 @@ async function run(chat, reply, entry) {
   }
 }
 
+// Puter reports no per-reply price, so this uses about 4 characters per token.
+async function estimateCost(reply, entry, chat) {
+  const sent = historyFor(chat, reply, entry).reduce((sum, m) => sum + m.content.length, 0);
+  try {
+    const model = (await loadCatalog()).find((m) => m.id === entry.model || m.aliases.includes(entry.model));
+    if (!model || !chat.messages.includes(reply)) return;
+    reply.cost = (sent * model.rates[0] + reply.content.length * model.rates[1]) / 4e6;
+    persist();
+    if (!streams.has(reply.id)) refreshFull(reply);
+  } catch (error) {
+    console.warn('No price for this reply', error);
+  }
+  setTimeout(refreshCredit, 4000);
+}
+
 function refreshFull(message) {
   const el = $(`.message[data-id="${message.id}"]`);
   if (el) el.innerHTML = messageMarkup(message);
 }
 
-function generate(chat) {
-  const entries = prefs.arena ? [currentModel(), modelB()] : [currentModel()];
+function generate(chat, only) {
+  const entries = only ? [only] : prefs.arena ? [currentModel(), modelB()] : [currentModel()];
   const arena = entries.length > 1 ? store.uid() : undefined;
   const replies = entries.map((entry, lane) => ({
     id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id, ...(arena ? { arena, lane } : {})
@@ -508,7 +578,8 @@ function send() {
   let chat = activeChat();
   if (!chat) {
     const title = content.replace(/\s+/g, ' ').slice(0, 48) || attachments[0].name;
-    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [] };
+    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [], folder: pendingFolder || undefined };
+    pendingFolder = null;
     chats.push(chat);
     activeId = prefs.activeChatId = chat.id;
     persistPrefs();
@@ -526,7 +597,7 @@ function send() {
   generate(chat);
 }
 
-function regenerate(messageId) {
+function regenerate(messageId, chosen) {
   const chat = activeChat();
   if (streams.size) return toast('Stop the current reply first.');
   let index = chat.messages.findIndex((m) => m.id === messageId);
@@ -535,13 +606,15 @@ function regenerate(messageId) {
   if (!old.arena) {
     chat.messages.splice(index);
     renderThread();
-    return generate(chat);
+    return generate(chat, chosen);
   }
   // Redo one arena lane with its own model and keep the other answer.
   let end = index + 1;
   while (chat.messages[end]?.arena === old.arena) end += 1;
   chat.messages.splice(end);
-  const entry = listModels(settings).find((m) => m.id === old.modelId) || currentModel();
+  delete prefs.votes[old.arena];
+  persistPrefs();
+  const entry = chosen || listModels(settings).find((m) => m.id === old.modelId) || currentModel();
   const reply = { id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id, arena: old.arena, lane: old.lane };
   chat.messages[index] = reply;
   renderThread();
@@ -555,7 +628,8 @@ function fork(messageId) {
   while (arena && chat.messages[end]?.arena === arena) end += 1;
   const copy = {
     id: store.uid(), title: `${chat.title} (branch)`, createdAt: Date.now(), updatedAt: Date.now(),
-    messages: structuredClone(chat.messages.slice(0, end).filter((m) => !streams.has(m.id)))
+    messages: structuredClone(chat.messages.slice(0, end).filter((m) => !streams.has(m.id))),
+    folder: structuredClone(chat.folder)
   };
   chats.push(copy);
   persist();
@@ -635,9 +709,9 @@ const imagesAllowed = () => (prefs.arena ? [currentModel(), modelB()] : [current
 
 function applyImageSupport() {
   const images = imagesAllowed();
-  $('#fileInput').accept = [...TEXT_EXTENSIONS.map((e) => `.${e}`), ...(images ? IMAGE_TYPES : [])].join(',');
+  $('#fileInput').accept = [...[...TEXT_EXTENSIONS, ...DOCUMENT_EXTENSIONS].map((e) => `.${e}`), ...(images ? IMAGE_TYPES : [])].join(',');
   $('#attachBtn').title = images ? 'Attach images or text files' : 'Attach text files (this model cannot read images)';
-  $('#dropHint').textContent = `${images ? 'PNG, JPG, WebP, ' : ''}${TEXT_EXTENSIONS.join(', ')}`;
+  $('#dropHint').textContent = `${images ? 'PNG, JPG, WebP, ' : ''}${[...DOCUMENT_EXTENSIONS, ...TEXT_EXTENSIONS].join(', ')}`;
   if (!images && attachments.some((a) => a.url)) {
     attachments = attachments.filter((a) => !a.url);
     renderAttachments();
@@ -664,11 +738,15 @@ async function addFiles(files) {
         if (text.length > MAX_TEXT_CHARS) throw new Error('too large');
         if (text.includes('\\0')) throw new Error('binary');
         attachments.push({ id: store.uid(), name: file.name, text });
+      } else if (DOCUMENT_EXTENSIONS.includes(extensionOf(file.name))) {
+        attachments.push({ id: store.uid(), name: file.name, text: await readDocument(file) });
       } else {
         toast(`${file.name}: that file type is not supported.`);
       }
     } catch (error) {
-      toast(error.message === 'too large' ? `${file.name} is over 200,000 characters.` : `${file.name || 'That file'} could not be read.`);
+      const why = { 'too large': 'is too large to attach', 'no text': 'has no readable text (a scan?)' }[error.message] || 'could not be read';
+      console.warn('Attachment failed', error);
+      toast(`${file.name || 'That file'} ${why}.`);
     }
   }
   renderAttachments();
@@ -690,6 +768,34 @@ function renderAttachments() {
     tray.appendChild(el);
   }
   updateSendButton();
+}
+
+/* ---------- folder chat ---------- */
+
+function renderFolder() {
+  const folder = activeChat()?.folder || pendingFolder;
+  const chip = $('#folderChip');
+  chip.hidden = !folder;
+  if (folder) chip.querySelector('span').textContent = `${folder.name}: ${folder.files.length} file${folder.files.length === 1 ? '' : 's'} shared with every message`;
+}
+
+function setFolder(folder) {
+  const chat = activeChat();
+  if (chat) {
+    chat.folder = folder;
+    persist();
+  } else {
+    pendingFolder = folder;
+  }
+  renderFolder();
+}
+
+async function addFolder(list) {
+  if (!list.length) return;
+  const { skipped, ...folder } = await readFolder(list);
+  if (!folder.files.length) return toast('No readable text or code files in that folder.');
+  setFolder(folder);
+  toast(`Added ${folder.files.length} files${skipped ? `, skipped ${skipped} (large, binary, build or secret files)` : ''}.`);
 }
 
 function autosize() {
@@ -752,15 +858,27 @@ function closeOverlays() {
   $('#paletteOverlay').classList.remove('open');
   $('#settingsOverlay').classList.remove('open');
   $('#catalogOverlay').classList.remove('open');
+  $('#toolOverlay').classList.remove('open');
+  retryId = null;
   setDrawer(false);
   closeMenus();
 }
 
+let retryId = null; // message awaiting a model choice
 let paletteItems = [];
 let paletteIndex = 0;
 
 function commands() {
+  if (retryId) {
+    const id = retryId;
+    return listModels(settings).map((m) => ({ group: `Retry with: ${m.group}`, icon: 'ph-shuffle', label: m.model, detail: m.source, badge: m.badge, heavy: m.heavy, run: () => regenerate(id, m) }));
+  }
   return [
+    { group: 'Actions', icon: 'ph-toolbox', label: 'Prompt library', run: () => openToolbox('prompts') },
+    { group: 'Actions', icon: 'ph-floppy-disk', label: 'Backup and restore', run: () => openToolbox('backup') },
+    { group: 'Actions', icon: 'ph-trophy', label: 'Arena ranking', run: () => openToolbox('ranking') },
+    { group: 'Actions', icon: 'ph-app-window', label: 'Hotkey, tray and updates', run: () => openToolbox('app') },
+    { group: 'Actions', icon: 'ph-folder-open', label: 'Chat with a folder', run: () => $('#folderInput').click() },
     ...listModels(settings).map((m) => ({
       group: m.group, icon: 'ph-cpu', label: m.model, detail: m.source, badge: m.badge, heavy: m.heavy,
       active: m.id === currentModel().id, run: () => setModel(m.id)
@@ -797,8 +915,9 @@ function renderPalette() {
   $('#paletteList .selected')?.scrollIntoView({ block: 'nearest' });
 }
 
-function openPalette() {
+function openPalette(retry) {
   closeOverlays();
+  retryId = retry || null;
   $('#paletteInput').value = '';
   paletteIndex = 0;
   renderPalette();
@@ -979,8 +1098,9 @@ $('#chatList').addEventListener('click', (event) => {
     if (confirmDeleteId === id) return deleteChat(id);
     confirmDeleteId = id;
     renderSidebar();
-  } else if (id !== activeId) {
-    selectChat(id);
+  } else {
+    if (id !== activeId) selectChat(id);
+    jumpToMatch();
   }
 });
 $('#chatList').addEventListener('dblclick', (event) => {
@@ -1030,6 +1150,13 @@ $('#thread').addEventListener('click', (event) => {
     togglePreview(button);
   } else if (action === 'regenerate') {
     regenerate(id);
+  } else if (action === 'retry-with') {
+    if (streams.size) return toast('Stop the current reply first.');
+    openPalette(id);
+  } else if (action === 'fallback') {
+    regenerate(id, fallbackEntry(message));
+  } else if (action === 'vote') {
+    vote(message);
   } else if (action === 'edit') {
     if (streams.size) return toast('Stop the current reply first.');
     const previous = activeChat().messages.find((m) => m.id === editingId);
@@ -1081,6 +1208,12 @@ $('#input').addEventListener('keydown', (event) => {
 $('#sendBtn').addEventListener('click', () => (streams.size ? stopStream() : send()));
 
 $('#attachBtn').addEventListener('click', () => $('#fileInput').click());
+$('#folderBtn').addEventListener('click', () => $('#folderInput').click());
+$('#folderChip button').addEventListener('click', () => setFolder(undefined));
+$('#folderInput').addEventListener('change', async (event) => {
+  await addFolder([...event.target.files]);
+  event.target.value = '';
+});
 $('#fileInput').addEventListener('change', (event) => {
   addFiles([...event.target.files]);
   event.target.value = '';
@@ -1093,7 +1226,7 @@ $('#attachments').addEventListener('click', (event) => {
   renderAttachments();
 });
 document.addEventListener('paste', (event) => {
-  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay'].some(isOpen)) return;
+  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay', '#toolOverlay'].some(isOpen)) return;
   const files = [...(event.clipboardData?.files || [])];
   if (!files.length) return; // plain text pastes normally
   event.preventDefault();
@@ -1182,7 +1315,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
-    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
+    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();
       $('#input').focus();
     } else {
@@ -1241,5 +1374,27 @@ renderModelPill();
 renderSidebar();
 renderThread();
 renderPersona();
+renderFolder();
 document.fonts.ready.then(renderPersona);
+initExtras({
+  prefs,
+  persistPrefs,
+  toast,
+  closeOverlays,
+  chats: () => chats,
+  settings: () => settings,
+  restore(incoming, nextPrefs, keys) {
+    stopStream();
+    const byId = new Map(chats.map((c) => [c.id, c]));
+    for (const chat of incoming) {
+      if (!byId.has(chat.id) || chat.updatedAt > byId.get(chat.id).updatedAt) byId.set(chat.id, chat);
+    }
+    chats = [...byId.values()];
+    if (!store.saveChats(chats)) return toast('Not enough local storage for that backup.');
+    Object.assign(prefs, nextPrefs);
+    persistPrefs();
+    if (keys) store.saveSettings((settings = { ...settings, ...keys }));
+    location.reload();
+  }
+});
 $('#input').focus();
