@@ -34,8 +34,8 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 - **Prompt library**: type `/` to insert a saved prompt
 - **Arena voting** with your own model ranking
 
-**Credit and control**
-- Puter credit meter and an estimated cost under each reply
+**Control**
+- An estimated cost under each reply
 - Retry any reply with another model; a failed reply offers a cheaper one
 
 **App**
@@ -131,7 +131,7 @@ OmniChat/
     markdown.js      rendering and sanitizing
     appearance.js    theming and motion
     store.js         localStorage persistence
-    extras.js        toolbox, prompts, backup, credit meter, updates
+    extras.js        toolbox, prompts, backup, updates
     documents.js     PDF, Word and folder reading
     voice.js         recording and transcription
     styles.css

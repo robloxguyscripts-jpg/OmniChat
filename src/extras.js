@@ -1,5 +1,5 @@
 // Toolbox (prompts, backup, ranking, app options), the "/" prompt menu,
-// the Puter credit meter and the update check.
+// and the update check.
 import * as store from './store.js';
 import { escapeHtml } from './markdown.js';
 import { selectSegment } from './appearance.js';
@@ -28,19 +28,19 @@ function renderTool() {
   const { prefs } = app;
   if (tab === 'prompts') {
     body.innerHTML = `<p class="tool-note">Type <kbd>/</kbd> at the start of a message to insert one.</p>
-      ${prefs.prompts.map((p) => `<div class="tool-row spot">
+      ${prefs.prompts.map((p) => `<div class="tool-row spot"><i class="ph-fill ph-lightning lead"></i>
         <div class="tool-text"><strong>/${escapeHtml(p.title)}</strong><span>${escapeHtml(p.text)}</span></div>
         <button class="icon-btn" data-remove="${p.id}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')}
       <form class="tool-form" id="promptForm">
         <input name="title" placeholder="Short name" maxlength="30" required spellcheck="false">
         <textarea name="text" rows="3" placeholder="The prompt text" required></textarea>
-        <button class="btn primary">Save prompt</button>
+        <button class="btn primary"><i class="ph-bold ph-plus"></i> Save prompt</button>
       </form>`;
   } else if (tab === 'backup') {
-    body.innerHTML = `<div class="tool-card spot"><strong>Export</strong><span>All chats, prompts, rankings and preferences in one file.</span>
+    body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-download-simple"></i>Export</strong><span>All chats, prompts, rankings and preferences in one file.</span>
         <label class="check"><input type="checkbox" id="backupKeys">Include my API keys (saved as readable text)</label>
         <button class="btn primary" id="backupExport"><i class="ph ph-download-simple"></i> Export backup</button></div>
-      <div class="tool-card spot"><strong>Restore</strong><span>Adds the chats from a backup to the ones here. Nothing is deleted.</span>
+      <div class="tool-card spot"><strong><i class="ph-fill ph-upload-simple"></i>Restore</strong><span>Adds the chats from a backup to the ones here. Nothing is deleted.</span>
         <input type="file" id="backupFile" accept=".json" hidden>
         <button class="btn" id="backupImport"><i class="ph ph-upload-simple"></i> Choose backup file</button></div>`;
   } else if (tab === 'ranking') {
@@ -57,11 +57,11 @@ function renderTool() {
           <em>${Math.round((wins / (wins + losses)) * 100)}%</em></div>`).join('')
       : '<div class="list-empty">No votes yet. Turn on Arena, ask something, then press "Prefer this" under the better answer.</div>';
   } else {
-    body.innerHTML = `<div class="tool-card spot"><strong>Window</strong>
+    body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
         <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with Ctrl+Shift+Space</label>
         <label class="check"><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
         <span id="hotkeyNote"></span></div>
-      <div class="tool-card spot"><strong>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
+      <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
         <label class="check"><input type="checkbox" data-pref="autoUpdateCheck" ${prefs.autoUpdateCheck ? 'checked' : ''}>Check GitHub for a new version at startup</label>
         <button class="btn" id="updateCheck"><i class="ph ph-arrows-clockwise"></i> Check now</button></div>`;
   }
@@ -102,32 +102,6 @@ async function checkForUpdate(manual) {
   } catch (error) {
     console.warn('Update check failed', error);
     if (manual) app.toast('Could not reach GitHub to check for updates.');
-  }
-}
-
-/* ---------- credit meter ---------- */
-
-// Puter reports microcents: 100,000,000 to the dollar.
-const dollars = (value) => `$${(value / 1e8).toFixed(2)}`;
-
-export async function refreshCredit() {
-  const chip = $('#creditChip');
-  // Asking while signed out would open Puter's sign-in window.
-  if (!window.puter?.auth?.isSignedIn?.()) {
-    chip.hidden = true;
-    return;
-  }
-  try {
-    const info = (await window.puter.auth.getMonthlyUsage())?.allowanceInfo;
-    if (!info || !Number.isFinite(info.remaining) || !(info.monthUsageAllowance > 0)) throw new Error('no allowance data');
-    const share = Math.max(0, Math.min(1, info.remaining / info.monthUsageAllowance));
-    chip.hidden = false;
-    chip.classList.toggle('low', share < 0.15);
-    chip.querySelector('span').textContent = `${dollars(Math.max(0, info.remaining))} of ${dollars(info.monthUsageAllowance)} credit left`;
-    chip.querySelector('.meter i').style.width = `${share * 100}%`;
-  } catch (error) {
-    console.warn('Usage lookup failed', error);
-    chip.hidden = true;
   }
 }
 
@@ -283,11 +257,9 @@ export async function initExtras(hooks) {
     if (pref !== 'autoUpdateCheck') applyNative();
   });
 
-  $('#creditChip').addEventListener('click', refreshCredit);
   $('#updateBanner button').addEventListener('click', () => $('#updateBanner').classList.remove('show'));
 
   app.version = await window.omni?.version();
   applyNative();
   if (app.prefs.autoUpdateCheck) checkForUpdate(false);
-  setTimeout(refreshCredit, 2000);
 }

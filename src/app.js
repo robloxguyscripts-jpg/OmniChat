@@ -6,7 +6,7 @@ import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } fro
 import { initCanvas, openCanvas, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
-import { initExtras, openToolbox, refreshCredit } from './extras.js';
+import { initExtras, openToolbox } from './extras.js';
 import { TEXT_EXTENSIONS, IMAGE_TYPES, MAX_TEXT_CHARS, supportsImages, extensionOf, withFiles } from './files.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -543,7 +543,6 @@ async function estimateCost(reply, entry, chat) {
   } catch (error) {
     console.warn('No price for this reply', error);
   }
-  setTimeout(refreshCredit, 4000);
 }
 
 function refreshFull(message) {
