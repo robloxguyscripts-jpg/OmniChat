@@ -8,7 +8,7 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 
 [![OmniChat feature showcase](docs/showcase.gif)](docs/omnichat-showcase.mp4)
 
-*30-second animated showcase (screens are illustrative). Click for the [full-quality video](docs/omnichat-showcase.mp4).*
+*30-second animated showcase (screens are illustrative). The preview is silent: click for the [full video with sound](docs/omnichat-showcase.mp4).*
 
 ![OmniChat with the model menu open](docs/screenshot.png)
 
