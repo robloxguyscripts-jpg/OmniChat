@@ -4,6 +4,10 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 
 ![OmniChat with the model menu open](docs/screenshot.png)
 
+## Download
+
+[**Download OmniChat.exe**](https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest/download/OmniChat.exe) (Windows 10/11, portable). It is not code-signed: if SmartScreen blocks it, choose **More info**, then **Run anyway**.
+
 ## Features
 
 **Models**
