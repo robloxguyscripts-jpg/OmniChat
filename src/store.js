@@ -1,0 +1,69 @@
+const KEYS = {
+  chats: 'omnichat.chats',
+  settings: 'omnichat.settings',
+  prefs: 'omnichat.prefs'
+};
+
+function read(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (error) {
+    // Keep the unreadable value aside so the next save does not destroy it.
+    console.warn(`Could not read ${key}`, error);
+    localStorage.setItem(`${key}.corrupt`, localStorage.getItem(key));
+    return fallback;
+  }
+}
+
+function write(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    console.warn(`Could not save ${key}`, error);
+    return false;
+  }
+}
+
+export const DEFAULT_SETTINGS = {
+  geminiKey: '',
+  geminiModels: 'gemini-3.8-flash',
+  openrouterKey: '',
+  openrouterModels: 'openrouter/auto',
+  groqKey: '',
+  groqModels: 'openai/gpt-oss-120b',
+  customBase: '',
+  customKey: '',
+  customModels: ''
+};
+
+const DEFAULT_PREFS = {
+  model: 'puter|claude-sonnet-5-6',
+  persona: 'default',
+  customPrompt: '',
+  sidebarCollapsed: false,
+  activeChatId: null,
+  arena: false,
+  modelB: 'puter|google/gemini-4-argon',
+  accent: 'cobalt',
+  fontSize: 14,
+  speed: 1,
+  reduceMotion: false,
+  useTemperature: false,
+  temperature: 0.7,
+  canvasWidth: 500,
+  added: []
+};
+
+export const uid = () => crypto.randomUUID();
+
+export const loadChats = () => {
+  const chats = read(KEYS.chats, []);
+  return Array.isArray(chats) ? chats : [];
+};
+export const saveChats = (chats) => write(KEYS.chats, chats);
+export const loadSettings = () => ({ ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) });
+export const saveSettings = (settings) => write(KEYS.settings, settings);
+export const loadPrefs = () => ({ ...DEFAULT_PREFS, ...read(KEYS.prefs, {}) });
+export const savePrefs = (prefs) => write(KEYS.prefs, prefs);

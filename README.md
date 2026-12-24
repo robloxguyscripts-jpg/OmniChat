@@ -1,0 +1,124 @@
+# OmniChat
+
+A desktop AI chat client for Windows 11, built with Electron. Start chatting with no API key through [Puter.js](https://developer.puter.com/), or add your own keys.
+
+![OmniChat with the model menu open](docs/screenshot.png)
+
+## Features
+
+**Models**
+- Zero-setup Claude, Gemini, GPT and Gemma models through Puter.js (User-Pays)
+- **Add more models**: search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
+- Bring your own keys: Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint
+
+**Workspace**
+- **Arena compare**: one prompt, two models, side by side
+- **Live Canvas**: preview and edit HTML, CSS, JavaScript and Markdown, with desktop and mobile viewports
+- Markdown with syntax highlighting, copy buttons and inline HTML preview
+- Attach images and text/code files by paperclip, drag-and-drop or `Ctrl+V`
+- Voice input with live audio bars, plus a character and token estimate
+
+**Chats**
+- Search, pin, rename, branch, regenerate, edit and resend, export to Markdown
+- Personas: Default, Concise, Senior Coder, Creative, Custom
+- Accent colors, font size, animation speed, reduced motion, temperature
+
+## Quick start
+
+You need Windows 10 or 11, [Git](https://git-scm.com/) and [Node.js](https://nodejs.org/) 22 or newer.
+
+1. Clone the repository.
+
+```powershell
+git clone https://github.com/robloxguyscripts-jpg/OmniChat.git
+cd OmniChat
+```
+
+2. Install dependencies.
+
+```powershell
+npm install
+```
+
+3. Run in development.
+
+```powershell
+npm start
+```
+
+There is no hot reload: close the window and run `npm start` again after editing.
+
+4. Build the standalone portable executable.
+
+```powershell
+npm run dist
+```
+
+The result is `dist/OmniChat.exe`. It is not code-signed, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**.
+
+## Using it
+
+### Signing in with Puter
+
+Puter.js uses a **User-Pays** model: the app has no API key of its own, and each person's usage counts against their own Puter account.
+
+1. Pick a model under **Free (No Key Required)** and send a message.
+2. A Puter window opens. Sign in or create an account there.
+3. Send your message. The sign-in is saved for next time.
+
+New accounts get a free usage allowance. Puter decides how large it is and how it renews, and heavier models use it up faster. If Google sign-in is refused inside the popup, use a Puter username and password. **Settings and API keys** has a sign-out button.
+
+### Adding your own API keys
+
+Open **Settings and API keys**, choose a provider tab, paste the key, list the model IDs you want (comma separated) and save. They appear under **My API Keys**. For a local server such as Ollama, use **Custom** with a base URL like `http://localhost:11434/v1`.
+
+### Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+K` | Command and model palette |
+| `Ctrl+N` | New chat |
+| `Ctrl+B` | Toggle sidebar |
+| `Ctrl+\` | Toggle Live Canvas |
+| `Enter` / `Shift+Enter` | Send / new line |
+| `Esc` | Close panels or stop the reply |
+
+## Tech stack
+
+Electron and electron-builder, plain HTML, CSS and JavaScript (no framework), Puter.js, [marked](https://github.com/markedjs/marked), [DOMPurify](https://github.com/cure53/DOMPurify), [highlight.js](https://github.com/highlightjs/highlight.js), [Phosphor Icons](https://phosphoricons.com/), Inter and JetBrains Mono.
+
+## Project structure
+
+```text
+OmniChat/
+  main.js            window, loopback server, popups, permissions
+  preload.js         window controls over IPC
+  index.html         markup and Content Security Policy
+  src/
+    app.js           UI state, chats, streaming, events
+    providers.js     Puter, Gemini and OpenAI-compatible streaming
+    catalog.js       searchable Puter model list
+    canvas.js        Live Canvas
+    preview.html     sandboxed preview frame
+    files.js         attachment rules
+    markdown.js      rendering and sanitizing
+    appearance.js    theming and motion
+    store.js         localStorage persistence
+    voice.js         recording and transcription
+    styles.css
+  assets/icon.png
+  docs/screenshot.png
+```
+
+## Privacy and limitations
+
+- Chats, settings and API keys are stored on your PC. Keys are **unencrypted**, and the Puter.js script runs in the same page, so use keys with spending limits.
+- Prompts and attachments are sent to the provider that serves the selected model.
+- An internet connection is needed for Puter.js, icons and fonts.
+- Voice input usually falls back to Puter transcription, as Electron lacks a speech recognition backend.
+- The app serves its UI from `127.0.0.1:47615`; that port must be free.
+- Early release: the UI was checked with a stubbed model and a local test endpoint. Live provider replies have not been verified by automated testing, so bug reports are welcome.
+
+## License
+
+[MIT](LICENSE). Third-party libraries keep their own licenses. Not affiliated with Puter or any model provider.

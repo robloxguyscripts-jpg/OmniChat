@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://js.puter.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://unpkg.com https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src *; frame-src 'self' https://puter.com https://*.puter.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmniChat</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/fill/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/bold/style.css">
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="titlebar-left">
+      <button class="icon-btn no-drag" id="sidebarToggle" title="Toggle sidebar (Ctrl+B)"><i class="ph ph-sidebar-simple"></i></button>
+      <div class="brand"><span class="brand-mark"></span>OmniChat<span class="status" id="status" role="status"></span></div>
+      <div class="model-switcher no-drag">
+        <button class="model-pill" id="modelPill" aria-haspopup="listbox" aria-expanded="false">
+          <span class="model-pill-name" id="modelName"></span>
+          <span class="badge" id="modelBadge"></span>
+          <i class="ph ph-caret-down"></i>
+        </button>
+        <div class="model-menu" id="modelMenu" role="listbox"></div>
+      </div>
+      <div class="model-switcher no-drag" id="switcherB">
+        <span class="versus">vs</span>
+        <button class="model-pill" id="modelPillB" aria-haspopup="listbox" aria-expanded="false">
+          <span class="model-pill-name" id="modelNameB"></span><span class="badge" id="modelBadgeB"></span><i class="ph ph-caret-down"></i>
+        </button>
+        <div class="model-menu" id="modelMenuB" role="listbox"></div>
+      </div>
+      <button class="tool-btn no-drag spot" id="arenaBtn" title="Arena compare: ask two models at once" aria-pressed="false"><i class="ph ph-columns"></i><span>Arena</span></button>
+    </div>
+    <div class="title-tools no-drag">
+      <button class="icon-btn" id="canvasBtn" title="Live Canvas (Ctrl+\)"><i class="ph ph-frame-corners"></i></button>
+      <button class="icon-btn" id="drawerBtn" title="Customize"><i class="ph ph-sliders-horizontal"></i></button>
+    </div>
+    <div class="window-controls no-drag">
+      <button class="win-btn" id="pinBtn" title="Pin on top" aria-pressed="false"><i class="ph ph-push-pin"></i></button>
+      <button class="win-btn" id="minBtn" title="Minimize"><i class="ph ph-minus"></i></button>
+      <button class="win-btn" id="maxBtn" title="Maximize"><i class="ph ph-square"></i></button>
+      <button class="win-btn win-close" id="closeBtn" title="Close"><i class="ph ph-x"></i></button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-inner">
+        <button class="new-chat spot" id="newChatBtn"><i class="ph-bold ph-plus"></i><span>New chat</span><kbd>Ctrl N</kbd></button>
+        <label class="search">
+          <i class="ph ph-magnifying-glass"></i>
+          <input id="searchInput" type="text" placeholder="Search chats" spellcheck="false">
+        </label>
+        <nav class="chat-list" id="chatList"></nav>
+        <div class="sidebar-foot">
+          <button class="foot-btn" id="settingsBtn"><i class="ph ph-gear-six"></i><span>Settings and API keys</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="scroll" id="scroll">
+        <div class="thread" id="thread"></div>
+      </div>
+      <div class="composer-wrap">
+      <button class="jump-btn" id="jumpBtn" title="Jump to latest"><i class="ph ph-arrow-down"></i></button>
+        <div class="segmented" id="personas" role="tablist" aria-label="Persona">
+          <span class="thumb"></span>
+          <button data-persona="default" role="tab">Default</button>
+          <button data-persona="concise" role="tab">Concise</button>
+          <button data-persona="coder" role="tab">Senior Coder</button>
+          <button data-persona="creative" role="tab">Creative</button>
+          <button data-persona="custom" role="tab">Custom</button>
+        </div>
+        <div class="custom-persona" id="customPersona">
+          <textarea id="customPrompt" rows="3" placeholder="Describe how the assistant should behave. Saved automatically."></textarea>
+        </div>
+        <div class="dock spot">
+          <div class="attachments" id="attachments"></div>
+          <textarea id="input" rows="1" placeholder="Message OmniChat"></textarea>
+          <div class="dock-row">
+            <button class="icon-btn" id="attachBtn" title="Attach files"><i class="ph ph-paperclip"></i></button>
+            <input type="file" id="fileInput" multiple hidden>
+            <button class="icon-btn" id="micBtn" title="Voice to text"><i class="ph ph-microphone"></i></button>
+            <span class="bars" id="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="counter" id="counter"></span>
+            <span class="hint"><kbd>Enter</kbd> send, <kbd>Shift Enter</kbd> new line, <kbd>Ctrl K</kbd> commands</span>
+            <button class="send-btn" id="sendBtn" title="Send"><i class="ph-fill ph-arrow-circle-up"></i></button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <aside class="canvas" id="canvas" data-pane="preview" aria-label="Live Canvas">
+      <div class="canvas-resize" id="canvasResize" title="Drag to resize"></div>
+      <div class="canvas-inner">
+        <div class="canvas-head">
+          <div class="segmented" id="canvasTabs" role="tablist"><span class="thumb"></span>
+            <button class="active" data-pane="preview">Preview</button><button data-pane="code">Code</button></div>
+          <div class="segmented" id="viewportTabs" role="tablist"><span class="thumb"></span>
+            <button class="active" data-viewport="desktop" title="Desktop viewport"><i class="ph ph-desktop"></i></button><button data-viewport="mobile" title="Mobile viewport"><i class="ph ph-device-mobile"></i></button></div>
+          <span class="lang" id="canvasLang">html</span>
+          <span class="spacer"></span>
+          <button class="icon-btn" id="canvasReload" title="Reload preview"><i class="ph ph-arrow-clockwise"></i></button>
+          <button class="act copy-btn" id="canvasCopy" title="Copy code"><span class="morph"><i class="ph ph-copy"></i><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></span><span class="copy-label">Copy</span></button>
+          <button class="icon-btn" id="canvasClose" title="Close (Ctrl+\)"><i class="ph ph-x"></i></button>
+        </div>
+        <div class="canvas-stage" id="canvasStage"></div>
+        <textarea class="canvas-code" id="canvasCode" spellcheck="false" placeholder="Type HTML here to preview it live."></textarea>
+      </div>
+    </aside>
+  </div>
+
+  <aside class="drawer" id="drawer" aria-label="Customize">
+    <div class="drawer-head"><h2>Customize</h2><button class="icon-btn" id="drawerClose" title="Close"><i class="ph ph-x"></i></button></div>
+    <div class="drawer-body">
+      <div class="field"><span>Accent color</span><div class="swatches" id="swatches"></div></div>
+      <label class="field"><span>Chat font size <output id="fontOut"></output></span><input type="range" id="fontSize" min="12" max="19" step="0.5"></label>
+      <label class="field"><span>Animation speed <output id="speedOut"></output></span><input type="range" id="speed" min="0.5" max="2" step="0.25"></label>
+      <label class="check"><input type="checkbox" id="reduceMotion">Reduce motion</label>
+      <label class="check"><input type="checkbox" id="useTemperature">Set temperature (otherwise the model's default)</label>
+      <label class="field"><span>Temperature <output id="tempOut"></output></span><input type="range" id="temperature" min="0" max="2" step="0.1"></label>
+      <label class="field"><span>System prompt persona</span><select id="personaSelect"></select></label>
+    </div>
+  </aside>
+
+  <div class="overlay" id="paletteOverlay">
+    <div class="palette" role="dialog" aria-label="Command palette">
+      <div class="palette-search"><i class="ph ph-command"></i><input id="paletteInput" type="text" placeholder="Switch model or run a command" spellcheck="false"></div>
+      <div class="palette-list" id="paletteList"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="catalogOverlay">
+    <div class="palette catalog" role="dialog" aria-label="Add more models">
+      <div class="palette-search"><i class="ph ph-magnifying-glass"></i><input id="catalogInput" type="text" placeholder="Search every Puter model" spellcheck="false"><button class="icon-btn" id="catalogClose" title="Close"><i class="ph ph-x"></i></button></div>
+      <div class="palette-list" id="catalogList"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="settingsOverlay">
+    <form class="modal" id="settingsForm" role="dialog" aria-label="Settings" autocomplete="off">
+      <div class="modal-head">
+        <div>
+          <h2>API key vault</h2>
+          <p>Optional. Free models work without any of these. Keys are stored unencrypted in this app's local storage on this PC.</p>
+        </div>
+        <button type="button" class="icon-btn" id="settingsClose" title="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-tabs"><div class="segmented" id="keyTabs" role="tablist"><span class="thumb"></span>
+        <button type="button" class="active" data-tab="gemini">Gemini</button><button type="button" data-tab="openrouter">OpenRouter</button><button type="button" data-tab="groq">Groq</button><button type="button" data-tab="custom">Custom</button>
+      </div></div>
+      <div class="modal-body">
+        <fieldset data-tab="gemini">
+          <legend>Google Gemini</legend>
+          <label>API key<input type="password" name="geminiKey"></label>
+          <label>Model IDs, comma separated<input type="text" name="geminiModels" spellcheck="false"></label>
+        </fieldset>
+        <fieldset data-tab="openrouter" hidden>
+          <legend>OpenRouter</legend>
+          <label>API key<input type="password" name="openrouterKey"></label>
+          <label>Model IDs, comma separated<input type="text" name="openrouterModels" spellcheck="false"></label>
+        </fieldset>
+        <fieldset data-tab="groq" hidden>
+          <legend>Groq</legend>
+          <label>API key<input type="password" name="groqKey"></label>
+          <label>Model IDs, comma separated<input type="text" name="groqModels" spellcheck="false"></label>
+        </fieldset>
+        <fieldset data-tab="custom" hidden>
+          <legend>Custom OpenAI-compatible endpoint</legend>
+          <label>Base URL<input type="text" name="customBase" placeholder="http://localhost:11434/v1" spellcheck="false"></label>
+          <label>API key, if the server needs one<input type="password" name="customKey"></label>
+          <label>Model IDs, comma separated<input type="text" name="customModels" spellcheck="false"></label>
+        </fieldset>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="signOutBtn">Sign out of Puter</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="settingsCancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay"><div><i class="ph-bold ph-upload-simple"></i><strong>Drop to attach</strong><span id="dropHint"></span></div></div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="https://js.puter.com/v2/"></script>
+  <script src="/vendor/marked.js"></script>
+  <script src="/vendor/purify.js"></script>
+  <script src="/vendor/highlight.js"></script>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>

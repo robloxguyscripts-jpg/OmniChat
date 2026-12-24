@@ -1,0 +1,49 @@
+{
+  "name": "omnichat",
+  "productName": "OmniChat",
+  "version": "1.0.0",
+  "description": "OmniChat, a hybrid AI chat client for Windows 11",
+  "author": "OmniChat contributors",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "app.omnichat.desktop",
+    "productName": "OmniChat",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "src/**/*",
+      "node_modules/**/*",
+      "!node_modules/@highlightjs/cdn-assets/{es,languages,styles}/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.png"
+    },
+    "portable": {
+      "artifactName": "OmniChat.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@highlightjs/cdn-assets": "^11.13.0",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robloxguyscripts-jpg/OmniChat.git"
+  }
+}

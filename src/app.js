@@ -1,0 +1,1245 @@
+import * as store from './store.js';
+import { listModels, setAddedModels, streamChat, describeError } from './providers.js';
+import { loadCatalog } from './catalog.js';
+import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
+import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
+import { initCanvas, openCanvas, setCanvasOpen, isCanvasOpen } from './canvas.js';
+import { initVoice } from './voice.js';
+import { TEXT_EXTENSIONS, IMAGE_TYPES, MAX_TEXT_CHARS, supportsImages, extensionOf, withFiles } from './files.js';
+
+const $ = (selector) => document.querySelector(selector);
+
+const PERSONAS = {
+  default: '',
+  concise: 'Be concise. Lead with the answer. Use short sentences and skip preamble and recaps.',
+  creative: 'You are an imaginative creative partner. Offer vivid, original ideas and fresh angles, and avoid clichés.',
+  coder: 'You are a senior software engineer. Give correct, production-ready code, name trade-offs and edge cases briefly, and prefer the simplest design that works.'
+};
+
+const SUGGESTIONS = [
+  ['ph-code', 'Build an HTML demo', 'Create a single-file HTML page with an animated analog clock.'],
+  ['ph-bug', 'Debug an error', 'Help me debug this error:\n\n'],
+  ['ph-text-aa', 'Tighten my writing', 'Rewrite this to be clearer and shorter:\n\n']
+];
+
+const MAX_ATTACHMENTS = 6;
+
+let chats = store.loadChats();
+let settings = store.loadSettings();
+const prefs = store.loadPrefs();
+let activeId = chats.some((c) => c.id === prefs.activeChatId) ? prefs.activeChatId : null;
+const streams = new Map(); // messageId -> { chatId, controller, shown }
+let attachments = [];
+let renamingId = null;
+let confirmDeleteId = null;
+let editingId = null;
+let pinnedToBottom = true;
+let saveTimer = 0;
+let saveWarned = false;
+
+setAddedModels(prefs.added);
+const HEAVY = '<span class="heavy">drains free credit fast</span>';
+const canSee = (entry) => entry.images ?? supportsImages(entry.model);
+
+const activeChat = () => chats.find((c) => c.id === activeId) || null;
+
+/* ---------- persistence and feedback ---------- */
+
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (store.saveChats(chats)) {
+    saveWarned = false;
+  } else if (!saveWarned) {
+    saveWarned = true;
+    toast('Local storage is full, so recent changes are not saved. Export and delete old chats.');
+  }
+}
+
+function persistSoon() {
+  if (!saveTimer) saveTimer = setTimeout(persist, 600);
+}
+
+const persistPrefs = () => store.savePrefs(prefs);
+
+let toastTimer = 0;
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
+}
+
+/* ---------- models ---------- */
+
+function currentModel() {
+  const models = listModels(settings);
+  return models.find((m) => m.id === prefs.model) || models[0];
+}
+
+const badgeClass = (badge) => `badge badge-${badge.toLowerCase()}`;
+
+function modelB() {
+  const models = listModels(settings);
+  return models.find((m) => m.id === prefs.modelB) || models[3];
+}
+
+const SLOTS = {
+  A: { suffix: '', key: 'model', current: currentModel },
+  B: { suffix: 'B', key: 'modelB', current: modelB }
+};
+
+function renderModelPill() {
+  for (const { suffix, current } of Object.values(SLOTS)) {
+    const model = current();
+    $(`#modelName${suffix}`).textContent = model.model.replace(/^[a-z-]+:/, '');
+    $(`#modelPill${suffix}`).title = model.model;
+    $(`#modelBadge${suffix}`).textContent = model.badge;
+    $(`#modelBadge${suffix}`).className = badgeClass(model.badge);
+  }
+  applyImageSupport();
+  updateStatus();
+}
+
+function renderModelMenu(slot) {
+  const selected = SLOTS[slot].current().id;
+  let group = '';
+  $(`#modelMenu${SLOTS[slot].suffix}`).innerHTML = listModels(settings).map((m) => {
+    const heading = m.group === group ? '' : `<div class="menu-group">${escapeHtml(group = m.group)}</div>`;
+    const active = m.id === selected;
+    return `${heading}<button class="menu-item${active ? ' active' : ''}" role="option" aria-selected="${active}" data-model="${escapeHtml(m.id)}">
+      <i class="${active ? 'ph-fill ph-check-circle' : 'ph ph-circle'}"></i>
+      <span class="menu-name">${escapeHtml(m.model)}${m.provider === 'puter' ? '' : `<small>${escapeHtml(m.source)}</small>`}${m.heavy ? HEAVY : ''}</span>
+      <span class="${badgeClass(m.badge)}">${m.badge}</span>
+    </button>`;
+  }).join('') + '<button class="menu-item add-more" data-add><i class="ph-bold ph-plus"></i><span class="menu-name">Add more models</span></button>';
+}
+
+function setModel(id, slot = 'A') {
+  prefs[SLOTS[slot].key] = id;
+  persistPrefs();
+  renderModelPill();
+}
+
+function toggleModelMenu(open, slot = 'A') {
+  const { suffix } = SLOTS[slot];
+  const menu = $(`#modelMenu${suffix}`);
+  const next = open ?? !menu.classList.contains('open');
+  if (next) renderModelMenu(slot);
+  menu.classList.toggle('open', next);
+  $(`#modelPill${suffix}`).setAttribute('aria-expanded', String(next));
+}
+
+const closeMenus = () => Object.keys(SLOTS).forEach((slot) => toggleModelMenu(false, slot));
+
+function updateStatus() {
+  const models = prefs.arena ? [currentModel(), modelB()] : [currentModel()];
+  let state = 'ready';
+  let label = 'Ready';
+  if (streams.size) [state, label] = ['busy', 'Generating'];
+  else if (!navigator.onLine && models.some((m) => m.provider !== 'custom')) [state, label] = ['off', 'Offline'];
+  else if (!window.puter?.ai && models.some((m) => m.provider === 'puter')) [state, label] = ['off', 'Puter.js not loaded'];
+  $('#status').dataset.state = state;
+  $('#status').title = label;
+}
+
+function setArena(on) {
+  prefs.arena = on;
+  persistPrefs();
+  applyArena();
+}
+
+function applyArena() {
+  document.body.classList.toggle('arena', prefs.arena);
+  $('#arenaBtn').classList.toggle('active', prefs.arena);
+  $('#arenaBtn').setAttribute('aria-pressed', String(prefs.arena));
+  $('#arenaBtn i').className = prefs.arena ? 'ph-fill ph-columns' : 'ph ph-columns';
+  applyImageSupport();
+  updateStatus();
+}
+
+/* ---------- sidebar ---------- */
+
+function dayLabel(time) {
+  const startOfToday = new Date().setHours(0, 0, 0, 0);
+  if (time >= startOfToday) return 'Today';
+  if (time >= startOfToday - 86400000) return 'Yesterday';
+  return 'Earlier';
+}
+
+function renderSidebar() {
+  const query = $('#searchInput').value.trim().toLowerCase();
+  const visible = chats
+    .filter((c) => !query || c.title.toLowerCase().includes(query)
+      || c.messages.some((m) => m.content.toLowerCase().includes(query)))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+
+  let label = '';
+  $('#chatList').innerHTML = visible.map((chat) => {
+    const day = chat.pinned ? 'Pinned' : dayLabel(chat.updatedAt);
+    const heading = day === label ? '' : `<div class="list-label">${(label = day)}</div>`;
+    const active = chat.id === activeId;
+    const icon = active ? 'ph-fill ph-chat-circle' : 'ph ph-chat-circle';
+    if (chat.id === renamingId) {
+      return `${heading}<div class="chat-row active" data-id="${chat.id}"><i class="${icon}"></i>
+        <input class="rename-input" value="${escapeHtml(chat.title)}" maxlength="120" spellcheck="false"></div>`;
+    }
+    const confirming = chat.id === confirmDeleteId;
+    return `${heading}<div class="chat-row${active ? ' active' : ''}" data-id="${chat.id}" tabindex="0">
+      <i class="${icon}"></i>
+      <span class="chat-title">${escapeHtml(chat.title)}</span>
+      <span class="row-actions${confirming ? ' show' : ''}">
+        <button data-row="pin" title="${chat.pinned ? 'Unpin' : 'Pin'}"><i class="${chat.pinned ? 'ph-fill' : 'ph'} ph-push-pin-simple"></i></button>
+        <button data-row="rename" title="Rename"><i class="ph ph-pencil-simple"></i></button>
+        <button data-row="export" title="Export as Markdown"><i class="ph ph-download-simple"></i></button>
+        <button data-row="delete" class="${confirming ? 'danger' : ''}" title="${confirming ? 'Click again to delete' : 'Delete'}"><i class="${confirming ? 'ph-fill' : 'ph'} ph-trash"></i></button>
+      </span>
+    </div>`;
+  }).join('') || `<div class="list-empty">${query ? 'No matching chats' : 'Your chats will appear here'}</div>`;
+
+  const input = $('.rename-input');
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+function commitRename(save) {
+  const chat = chats.find((c) => c.id === renamingId);
+  const value = $('.rename-input')?.value.trim();
+  renamingId = null;
+  if (save && chat && value) {
+    chat.title = value;
+    persist();
+  }
+  renderSidebar();
+}
+
+function selectChat(id) {
+  activeId = id;
+  editingId = null;
+  prefs.activeChatId = id;
+  persistPrefs();
+  renderSidebar();
+  renderThread();
+  $('#input').focus();
+}
+
+function newChat() {
+  closeOverlays();
+  $('#searchInput').value = '';
+  selectChat(null);
+}
+
+function deleteChat(id) {
+  if ([...streams.values()].some((s) => s.chatId === id)) stopStream();
+  chats = chats.filter((c) => c.id !== id);
+  confirmDeleteId = null;
+  persist();
+  if (activeId === id) selectChat(null);
+  else renderSidebar();
+}
+
+function exportChat(chat = activeChat()) {
+  if (!chat) return toast('Open a chat to export it.');
+  const parts = chat.messages.map((m) => {
+    const who = m.role === 'user' ? 'You' : `Assistant (${m.model || 'unknown model'})`;
+    const images = (m.images || []).map((src, i) => `![Image ${i + 1}](${src})`).join('\n\n');
+    return `## ${who}\n\n${[images, withFiles(m.content, m.files), m.error && `> Error: ${m.error}`].filter(Boolean).join('\n\n')}`;
+  });
+  const blob = new Blob([`# ${chat.title}\n\n${parts.join('\n\n')}\n`], { type: 'text/markdown' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `${chat.title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').trim().slice(0, 60) || 'chat'}.md`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function toggleSidebar() {
+  prefs.sidebarCollapsed = !prefs.sidebarCollapsed;
+  persistPrefs();
+  applySidebar();
+}
+
+function applySidebar() {
+  $('#sidebar').classList.toggle('collapsed', prefs.sidebarCollapsed);
+  $('#sidebar').inert = prefs.sidebarCollapsed;
+}
+
+/* ---------- thread ---------- */
+
+function messageMarkup(message) {
+  const action = (name, icon, label) => `<button class="act" type="button" data-action="${name}"><i class="ph ${icon}"></i><span>${label}</span></button>`;
+
+  if (message.role === 'user') {
+    const docs = message.files?.length ? `<div class="msg-files">${message.files.map((file) => `<span class="pill">${filePill(file.name)}</span>`).join('')}</div>` : '';
+    const images = (message.images || []).map((src) => `<img src="${escapeHtml(src)}" alt="Attached image">`).join('');
+    if (message.id === editingId) {
+      return `<div class="bubble editing">
+        ${images ? `<div class="msg-images">${images}</div>` : ''}
+        <textarea class="edit-input">${escapeHtml(message.content)}</textarea>
+        <div class="edit-row"><button class="btn" data-action="cancel-edit">Cancel</button><button class="btn primary" data-action="save-edit">Resend</button></div>
+      </div>`;
+    }
+    return `${images ? `<div class="msg-images">${images}</div>` : ''}${docs}
+      ${message.content ? `<div class="bubble">${escapeHtml(message.content)}</div>` : ''}
+      <div class="msg-actions">${copyButton()}${action('edit', 'ph-pencil-simple', 'Edit and resend')}${action('fork', 'ph-git-fork', 'Branch')}</div>`;
+  }
+
+  const streaming = streams.has(message.id);
+  let body;
+  if (streaming && !message.content) {
+    body = '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span><span></span><span></span></div>';
+  } else {
+    const text = streaming ? message.content.slice(0, streams.get(message.id).shown) : message.content;
+    body = `<div class="reply"><div class="markdown">${renderMarkdown(text)}</div></div>`;
+  }
+  const notes = [
+    message.error ? `<div class="error-card"><i class="ph-fill ph-warning-circle"></i><span>${escapeHtml(message.error)}</span></div>` : '',
+    message.stopped ? '<div class="stopped">Stopped</div>' : ''
+  ].join('');
+  const actions = streaming ? '' : `<div class="msg-actions">${message.content ? copyButton() : ''}${action('regenerate', 'ph-arrows-clockwise', 'Regenerate')}${action('fork', 'ph-git-fork', 'Branch')}</div>`;
+  const meta = message.arena ? `<div class="msg-meta">${escapeHtml(message.model || '')}</div>` : '';
+  return `${meta}${body}${notes}${actions}`;
+}
+
+// An inline caret after the last character, so it never sits on top of text.
+function placeCaret(el) {
+  const markdown = el.querySelector('.reply .markdown');
+  if (!markdown) return;
+  const walker = document.createTreeWalker(markdown, NodeFilter.SHOW_TEXT,
+    (node) => (node.textContent.trim() && !node.parentElement.closest('.code-head') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
+  let last = null;
+  while (walker.nextNode()) last = walker.currentNode;
+  if (!last) return;
+  const caret = document.createElement('span');
+  caret.className = 'caret';
+  const end = last.textContent.trimEnd().length;
+  const rest = last.splitText(end);
+  rest.parentNode.insertBefore(caret, rest);
+}
+
+function createMessageElement(message, animate) {
+  const el = document.createElement('article');
+  el.className = `message ${message.role}${animate ? ' enter' : ''}`;
+  el.dataset.id = message.id;
+  el.innerHTML = messageMarkup(message);
+  return el;
+}
+
+// Arena replies that answer the same prompt share a two-column row.
+function appendMessage(message, animate) {
+  const thread = $('#thread');
+  const el = createMessageElement(message, animate);
+  if (!message.arena) {
+    thread.appendChild(el);
+  } else {
+    let row = thread.querySelector(`.arena-row[data-arena="${message.arena}"]`);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'arena-row';
+      row.dataset.arena = message.arena;
+      thread.appendChild(row);
+    }
+    row.appendChild(el);
+  }
+  return el;
+}
+
+function renderThread() {
+  const thread = $('#thread');
+  const chat = activeChat();
+  thread.replaceChildren();
+  if (!chat || !chat.messages.length) {
+    thread.innerHTML = `<div class="empty">
+      <h1 class="stagger" style="--i:0">What are you working on?</h1>
+      <p class="stagger" style="--i:1">Type below, speak, or paste a screenshot with Ctrl+V.</p>
+      <div class="suggestions">${SUGGESTIONS.map(([icon, title], i) => `<button class="stagger" style="--i:${i + 2}" data-suggestion="${i}"><i class="ph ${icon}"></i>${title}</button>`).join('')}</div>
+    </div>`;
+  } else {
+    for (const message of chat.messages) {
+      const el = appendMessage(message, false);
+      if (streams.has(message.id)) placeCaret(el);
+    }
+  }
+  updateSendButton();
+  pinnedToBottom = true;
+  scrollToBottom();
+}
+
+function refreshMessage(message) {
+  const el = $(`.message[data-id="${message.id}"]`);
+  if (!el) return;
+  const reply = el.querySelector('.reply');
+  if (streams.has(message.id) && reply) {
+    // Update only the text so the rest of the message is not rebuilt.
+    reply.querySelector('.markdown').innerHTML = renderMarkdown(message.content.slice(0, streams.get(message.id).shown));
+  } else {
+    el.innerHTML = messageMarkup(message);
+  }
+  if (streams.has(message.id)) placeCaret(el);
+  if (pinnedToBottom) scrollToBottom();
+}
+
+function scrollToBottom() {
+  const scroll = $('#scroll');
+  scroll.scrollTop = scroll.scrollHeight;
+  $('#jumpBtn').classList.remove('show');
+}
+
+/* ---------- generation ---------- */
+
+function updateSendButton() {
+  const button = $('#sendBtn');
+  const busy = streams.size > 0;
+  button.classList.toggle('stop', busy);
+  button.title = busy ? 'Stop (Esc)' : 'Send';
+  button.innerHTML = `<i class="ph-fill ${busy ? 'ph-stop-circle' : 'ph-arrow-circle-up'}"></i>`;
+  const text = $('#input').value;
+  button.disabled = !busy && !text.trim() && !attachments.length;
+  $('#counter').textContent = text ? `${text.length.toLocaleString()} chars · ~${Math.ceil(text.length / 4).toLocaleString()} tokens` : '';
+}
+
+function stopStream() {
+  streams.forEach((s) => s.controller.abort());
+}
+
+function systemPrompt() {
+  return prefs.persona === 'custom' ? prefs.customPrompt.trim() : PERSONAS[prefs.persona] || '';
+}
+
+// Each arena lane sees its own earlier answers, not the other model's.
+function historyFor(chat, reply, entry) {
+  const vision = canSee(entry);
+  let end = chat.messages.indexOf(reply);
+  while (reply.arena && chat.messages[end - 1]?.arena === reply.arena) end -= 1;
+  const before = chat.messages.slice(0, end);
+  const lane = reply.lane || 0;
+  const hasLane = new Set(before.filter((m) => m.arena && (m.lane || 0) === lane && m.content).map((m) => m.arena));
+  const history = before
+    .filter((m) => m.role === 'user' || (m.content && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
+    .map((m) => ({ role: m.role, content: withFiles(m.content, m.files), images: vision ? m.images : undefined }));
+  const system = systemPrompt();
+  if (system) history.unshift({ role: 'system', content: system });
+  return history;
+}
+
+async function run(chat, reply, entry) {
+  const state = { chatId: chat.id, controller: new AbortController(), shown: 0 };
+  const { signal } = state.controller;
+  streams.set(reply.id, state);
+  if (chat.id === activeId) refreshFull(reply);
+  updateSendButton();
+  updateStatus();
+
+  // Reveal buffered text a little each frame so bursts arrive smoothly.
+  let frame = 0;
+  const reveal = () => {
+    frame = 0;
+    const behind = reply.content.length - state.shown;
+    if (behind <= 0) return;
+    state.shown += prefs.reduceMotion ? behind : Math.max(2, Math.ceil(behind / 10));
+    refreshMessage(reply);
+    frame = requestAnimationFrame(reveal);
+  };
+
+  try {
+    await streamChat({
+      entry,
+      settings,
+      messages: historyFor(chat, reply, entry),
+      signal,
+      temperature: prefs.useTemperature ? prefs.temperature : undefined,
+      onText: (text) => {
+        if (signal.aborted) return;
+        reply.content += text;
+        persistSoon();
+        if (!frame) frame = requestAnimationFrame(reveal);
+      }
+    });
+    if (!reply.content) reply.error = 'The model returned an empty response.';
+  } catch (error) {
+    if (signal.aborted) {
+      reply.stopped = true;
+    } else {
+      reply.error = describeError(error);
+      console.warn('Generation failed:', reply.error);
+    }
+  } finally {
+    cancelAnimationFrame(frame);
+    streams.delete(reply.id);
+    persist();
+    refreshMessage(reply);
+    updateSendButton();
+    updateStatus();
+  }
+}
+
+function refreshFull(message) {
+  const el = $(`.message[data-id="${message.id}"]`);
+  if (el) el.innerHTML = messageMarkup(message);
+}
+
+function generate(chat) {
+  const entries = prefs.arena ? [currentModel(), modelB()] : [currentModel()];
+  const arena = entries.length > 1 ? store.uid() : undefined;
+  const replies = entries.map((entry, lane) => ({
+    id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id, ...(arena ? { arena, lane } : {})
+  }));
+  chat.messages.push(...replies);
+  chat.updatedAt = Date.now();
+  persist();
+  renderSidebar();
+  if (chat.id === activeId) {
+    replies.forEach((reply) => appendMessage(reply, true));
+    pinnedToBottom = true;
+    scrollToBottom();
+  }
+  replies.forEach((reply, i) => run(chat, reply, entries[i]));
+}
+
+function send() {
+  const input = $('#input');
+  const content = input.value.trim();
+  if (!content && !attachments.length) return;
+  if (streams.size) return toast('A reply is still generating. Press Esc to stop it first.');
+
+  let chat = activeChat();
+  if (!chat) {
+    const title = content.replace(/\s+/g, ' ').slice(0, 48) || attachments[0].name;
+    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [] };
+    chats.push(chat);
+    activeId = prefs.activeChatId = chat.id;
+    persistPrefs();
+    $('#thread').replaceChildren();
+  }
+
+  const message = { id: store.uid(), role: 'user', content, images: attachments.filter((a) => a.url).map((a) => a.url), files: attachments.filter((a) => !a.url).map(({ name, text }) => ({ name, text })) };
+  chat.messages.push(message);
+  appendMessage(message, true);
+
+  input.value = '';
+  attachments = [];
+  renderAttachments();
+  autosize();
+  generate(chat);
+}
+
+function regenerate(messageId) {
+  const chat = activeChat();
+  if (streams.size) return toast('Stop the current reply first.');
+  let index = chat.messages.findIndex((m) => m.id === messageId);
+  if (index < 0) return;
+  const old = chat.messages[index];
+  if (!old.arena) {
+    chat.messages.splice(index);
+    renderThread();
+    return generate(chat);
+  }
+  // Redo one arena lane with its own model and keep the other answer.
+  let end = index + 1;
+  while (chat.messages[end]?.arena === old.arena) end += 1;
+  chat.messages.splice(end);
+  const entry = listModels(settings).find((m) => m.id === old.modelId) || currentModel();
+  const reply = { id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id, arena: old.arena, lane: old.lane };
+  chat.messages[index] = reply;
+  renderThread();
+  run(chat, reply, entry);
+}
+
+function fork(messageId) {
+  const chat = activeChat();
+  let end = chat.messages.findIndex((m) => m.id === messageId) + 1;
+  const { arena } = chat.messages[end - 1];
+  while (arena && chat.messages[end]?.arena === arena) end += 1;
+  const copy = {
+    id: store.uid(), title: `${chat.title} (branch)`, createdAt: Date.now(), updatedAt: Date.now(),
+    messages: structuredClone(chat.messages.slice(0, end).filter((m) => !streams.has(m.id)))
+  };
+  chats.push(copy);
+  persist();
+  selectChat(copy.id);
+  toast('Branched into a new chat');
+}
+
+function saveEdit(messageId) {
+  const chat = activeChat();
+  if (streams.size) return toast('Stop the current reply first.');
+  const index = chat.messages.findIndex((m) => m.id === messageId);
+  const value = $(`.message[data-id="${messageId}"] .edit-input`).value.trim();
+  const message = chat.messages[index];
+  if (!value && !message.images?.length && !message.files?.length) return toast('The message cannot be empty.');
+  message.content = value;
+  chat.messages.splice(index + 1);
+  editingId = null;
+  renderThread();
+  generate(chat);
+}
+
+/* ---------- copy and preview ---------- */
+
+async function copy(button, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    return toast('Could not access the clipboard.');
+  }
+  button.classList.add('copied');
+  button.querySelector('.copy-label').textContent = 'Copied';
+  setTimeout(() => {
+    button.classList.remove('copied');
+    button.querySelector('.copy-label').textContent = 'Copy';
+  }, 1600);
+}
+
+function togglePreview(button) {
+  const block = button.closest('.code-block');
+  const open = block.querySelector('.preview-frame');
+  if (open) {
+    open.remove();
+  } else {
+    const code = block.querySelector('code').textContent;
+    const frame = document.createElement('iframe');
+    frame.className = 'preview-frame';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.title = 'HTML preview';
+    frame.addEventListener('load', () => frame.contentWindow.postMessage(code, '*'), { once: true });
+    frame.src = '/preview.html';
+    block.appendChild(frame);
+  }
+  block.classList.toggle('previewing', !open);
+  button.innerHTML = open ? '<i class="ph ph-play"></i><span>Preview</span>' : '<i class="ph-fill ph-code"></i><span>Code</span>';
+}
+
+/* ---------- attachments ---------- */
+
+// Screenshots are downscaled so chat history fits in localStorage.
+async function compressImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const png = canvas.toDataURL('image/png');
+  const jpeg = canvas.toDataURL('image/jpeg', 0.85);
+  return png.length <= jpeg.length ? png : jpeg;
+}
+
+const imagesAllowed = () => (prefs.arena ? [currentModel(), modelB()] : [currentModel()]).every(canSee);
+
+function applyImageSupport() {
+  const images = imagesAllowed();
+  $('#fileInput').accept = [...TEXT_EXTENSIONS.map((e) => `.${e}`), ...(images ? IMAGE_TYPES : [])].join(',');
+  $('#attachBtn').title = images ? 'Attach images or text files' : 'Attach text files (this model cannot read images)';
+  $('#dropHint').textContent = `${images ? 'PNG, JPG, WebP, ' : ''}${TEXT_EXTENSIONS.join(', ')}`;
+  if (!images && attachments.some((a) => a.url)) {
+    attachments = attachments.filter((a) => !a.url);
+    renderAttachments();
+    toast('Removed images: this model cannot read them.');
+  }
+}
+
+async function addFiles(files) {
+  for (const file of files) {
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      toast(`Up to ${MAX_ATTACHMENTS} attachments per message.`);
+      break;
+    }
+    try {
+      if (IMAGE_TYPES.includes(file.type)) {
+        if (!imagesAllowed()) {
+          toast('This model cannot read images.');
+          continue;
+        }
+        attachments.push({ id: store.uid(), name: file.name || 'image', url: await compressImage(file) });
+      } else if (TEXT_EXTENSIONS.includes(extensionOf(file.name))) {
+        if (file.size > MAX_TEXT_CHARS * 4) throw new Error('too large');
+        const text = await file.text();
+        if (text.length > MAX_TEXT_CHARS) throw new Error('too large');
+        if (text.includes('\\0')) throw new Error('binary');
+        attachments.push({ id: store.uid(), name: file.name, text });
+      } else {
+        toast(`${file.name}: that file type is not supported.`);
+      }
+    } catch (error) {
+      toast(error.message === 'too large' ? `${file.name} is over 200,000 characters.` : `${file.name || 'That file'} could not be read.`);
+    }
+  }
+  renderAttachments();
+}
+
+const filePill = (name) => `<i class="ph ph-file-text"></i><span class="file-name">${escapeHtml(name)}</span>`;
+
+function renderAttachments() {
+  const tray = $('#attachments');
+  const known = new Set([...tray.children].map((el) => el.dataset.id));
+  const wanted = new Set(attachments.map((a) => a.id));
+  [...tray.children].forEach((el) => { if (!wanted.has(el.dataset.id)) el.remove(); });
+  for (const item of attachments) {
+    if (known.has(item.id)) continue;
+    const el = document.createElement('figure');
+    el.dataset.id = item.id;
+    el.className = item.url ? 'thumbnail' : 'pill';
+    el.innerHTML = `${item.url ? `<img src="${item.url}" alt="${escapeHtml(item.name)}">` : filePill(item.name)}<button type="button" title="Remove"><i class="ph ph-x"></i></button>`;
+    tray.appendChild(el);
+  }
+  updateSendButton();
+}
+
+function autosize() {
+  const input = $('#input');
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+}
+
+/* ---------- personas ---------- */
+
+function renderPersona() {
+  const tabs = $('#personas');
+  selectSegment(tabs, tabs.querySelector(`[data-persona="${prefs.persona}"]`) || tabs.querySelector('button'));
+  $('#personaSelect').value = prefs.persona;
+  $('#customPersona').classList.toggle('open', prefs.persona === 'custom');
+}
+
+function setPersona(value) {
+  prefs.persona = value;
+  persistPrefs();
+  renderPersona();
+  if (value === 'custom') $('#customPrompt').focus();
+}
+
+/* ---------- customize drawer ---------- */
+
+const RANGES = { fontSize: ['#fontOut', (v) => `${v}px`], speed: ['#speedOut', (v) => `${v}x`], temperature: ['#tempOut', (v) => v.toFixed(1)] };
+
+function renderDrawer() {
+  $('#swatches').innerHTML = Object.entries(ACCENTS).map(([key, [name, hex]]) =>
+    `<button type="button" data-accent="${key}" title="${name}" aria-label="${name}" class="${prefs.accent === key ? 'active' : ''}" style="--c:${hex}"><i class="ph-bold ph-check"></i></button>`).join('');
+  for (const [name, [output, format]] of Object.entries(RANGES)) {
+    $(`#${name}`).value = prefs[name];
+    $(output).textContent = format(prefs[name]);
+  }
+  $('#temperature').disabled = !prefs.useTemperature;
+  $('#useTemperature').checked = prefs.useTemperature;
+  $('#reduceMotion').checked = prefs.reduceMotion;
+}
+
+function updateAppearance(name, value) {
+  prefs[name] = value;
+  persistPrefs();
+  applyAppearance(prefs);
+  renderDrawer();
+  requestAnimationFrame(() => slidePill($('#personas')));
+}
+
+function setDrawer(open) {
+  if (open) renderDrawer();
+  $('#drawer').classList.toggle('open', open);
+  $('#drawer').inert = !open;
+}
+
+/* ---------- overlays: palette and settings ---------- */
+
+const isOpen = (selector) => $(selector).classList.contains('open');
+
+function closeOverlays() {
+  $('#paletteOverlay').classList.remove('open');
+  $('#settingsOverlay').classList.remove('open');
+  $('#catalogOverlay').classList.remove('open');
+  setDrawer(false);
+  closeMenus();
+}
+
+let paletteItems = [];
+let paletteIndex = 0;
+
+function commands() {
+  return [
+    ...listModels(settings).map((m) => ({
+      group: m.group, icon: 'ph-cpu', label: m.model, detail: m.source, badge: m.badge, heavy: m.heavy,
+      active: m.id === currentModel().id, run: () => setModel(m.id)
+    })),
+    { group: 'Actions', icon: 'ph-plus', label: 'Add more models', run: () => openCatalog('A') },
+    { group: 'Actions', icon: 'ph-columns', label: 'Toggle Arena compare', active: prefs.arena, run: () => setArena(!prefs.arena) },
+    { group: 'Actions', icon: 'ph-frame-corners', label: 'Toggle Live Canvas', detail: 'Ctrl \\', run: () => setCanvasOpen(!isCanvasOpen()) },
+    { group: 'Actions', icon: 'ph-sliders-horizontal', label: 'Customize appearance', run: () => setDrawer(true) },
+    { group: 'Actions', icon: 'ph-note-pencil', label: 'New chat', detail: 'Ctrl N', run: newChat },
+    { group: 'Actions', icon: 'ph-sidebar-simple', label: 'Toggle sidebar', detail: 'Ctrl B', run: toggleSidebar },
+    { group: 'Actions', icon: 'ph-gear-six', label: 'Settings and API keys', run: openSettings },
+    { group: 'Actions', icon: 'ph-download-simple', label: 'Export current chat', run: () => exportChat() },
+    { group: 'Actions', icon: 'ph-push-pin', label: 'Pin window on top', run: togglePin }
+  ];
+}
+
+function renderPalette() {
+  const terms = $('#paletteInput').value.trim().toLowerCase().split(/\s+/);
+  paletteItems = commands().filter((c) => {
+    const haystack = `${c.label} ${c.detail || ''} ${c.group} ${c.badge || ''}`.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+  paletteIndex = Math.max(0, Math.min(paletteIndex, paletteItems.length - 1));
+  let group = '';
+  $('#paletteList').innerHTML = paletteItems.map((c, i) => {
+    const heading = c.group === group ? '' : `<div class="menu-group">${escapeHtml(group = c.group)}</div>`;
+    const selected = i === paletteIndex;
+    return `${heading}<button class="menu-item${selected ? ' selected' : ''}" data-index="${i}">
+      <i class="${c.active ? 'ph-fill ph-check-circle' : `${selected ? 'ph-fill' : 'ph'} ${c.icon}`}"></i>
+      <span class="menu-name">${escapeHtml(c.label)}${c.detail ? `<small>${escapeHtml(c.detail)}</small>` : ''}${c.heavy ? HEAVY : ''}</span>
+      ${c.badge ? `<span class="${badgeClass(c.badge)}">${c.badge}</span>` : ''}
+    </button>`;
+  }).join('') || '<div class="list-empty">Nothing matches</div>';
+  $('#paletteList .selected')?.scrollIntoView({ block: 'nearest' });
+}
+
+function openPalette() {
+  closeOverlays();
+  $('#paletteInput').value = '';
+  paletteIndex = 0;
+  renderPalette();
+  $('#paletteOverlay').classList.add('open');
+  $('#paletteInput').focus();
+}
+
+function runPaletteItem(index) {
+  const item = paletteItems[index];
+  if (!item) return;
+  closeOverlays();
+  $('#input').focus();
+  item.run();
+}
+
+function showKeyTab(tab) {
+  selectSegment($('#keyTabs'), $(`#keyTabs [data-tab="${tab}"]`));
+  document.querySelectorAll('#settingsForm fieldset').forEach((el) => { el.hidden = el.dataset.tab !== tab; });
+}
+
+function openSettings() {
+  closeOverlays();
+  const form = $('#settingsForm');
+  for (const [name, value] of Object.entries(settings)) {
+    if (form.elements[name]) form.elements[name].value = value;
+  }
+  $('#signOutBtn').hidden = !window.puter?.auth?.isSignedIn?.();
+  $('#settingsOverlay').classList.add('open');
+  showKeyTab('gemini');
+  form.elements.geminiKey.focus();
+}
+
+function saveSettings(event) {
+  event.preventDefault();
+  const form = $('#settingsForm');
+  const next = {};
+  for (const name of Object.keys(store.DEFAULT_SETTINGS)) next[name] = form.elements[name].value.trim();
+  if (next.customBase && !/^https?:\/\//i.test(next.customBase)) {
+    return toast('The base URL must start with http:// or https://');
+  }
+  if (next.customBase && !next.customModels) return toast('Add at least one model ID for the custom endpoint.');
+  settings = next;
+  if (!store.saveSettings(settings)) return toast('Settings could not be saved: local storage is full.');
+  closeOverlays();
+  renderModelPill();
+  toast('Settings saved');
+}
+
+/* ---------- model catalog ---------- */
+
+let catalog = [];
+let catalogSlot = 'A';
+const CATALOG_LIMIT = 60;
+
+async function openCatalog(slot) {
+  closeOverlays();
+  catalogSlot = slot;
+  $('#catalogInput').value = '';
+  $('#catalogOverlay').classList.add('open');
+  $('#catalogInput').focus();
+  $('#catalogList').innerHTML = '<div class="list-empty">Loading Puter models…</div>';
+  try {
+    catalog = await loadCatalog();
+    renderCatalog();
+  } catch (error) {
+    console.warn('Model list failed', error);
+    $('#catalogList').innerHTML = '<div class="list-empty">Could not load the model list. Check your connection and reopen.</div>';
+  }
+}
+
+function renderCatalog() {
+  const terms = $('#catalogInput').value.trim().toLowerCase().split(/\s+/);
+  const defaults = new Set(listModels(settings).filter((m) => m.group.startsWith('Free')).map((m) => m.model));
+  const mine = new Set(prefs.added.map((m) => m.id));
+  const matches = catalog.filter((m) => !defaults.has(m.id) && terms.every((t) => `${m.id} ${m.name} ${m.source}`.toLowerCase().includes(t)));
+  matches.sort((a, b) => Number(mine.has(b.id)) - Number(mine.has(a.id)));
+  const rows = matches.slice(0, CATALOG_LIMIT).map((m) => `<div class="catalog-row">
+      <button class="menu-item" data-pick="${escapeHtml(m.id)}" title="${escapeHtml(m.id)}">
+        <i class="${mine.has(m.id) ? 'ph-fill ph-check-circle' : 'ph ph-plus-circle'}"></i>
+        <span class="menu-name">${escapeHtml(m.name)}<small>${escapeHtml(m.source)} · ${m.price}</small></span>${m.heavy ? HEAVY : ''}
+      </button>${mine.has(m.id) ? `<button class="icon-btn" data-drop="${escapeHtml(m.id)}" title="Remove from my list"><i class="ph ph-trash"></i></button>` : ''}
+    </div>`);
+  if (matches.length > CATALOG_LIMIT) rows.push(`<div class="list-empty">${matches.length - CATALOG_LIMIT} more. Type to narrow the list.</div>`);
+  $('#catalogList').innerHTML = rows.join('') || '<div class="list-empty">No model matches</div>';
+}
+
+function saveAdded(list) {
+  prefs.added = list;
+  setAddedModels(list);
+  persistPrefs();
+}
+
+$('#catalogInput').addEventListener('input', renderCatalog);
+$('#catalogClose').addEventListener('click', closeOverlays);
+$('#catalogList').addEventListener('click', (event) => {
+  const drop = event.target.closest('[data-drop]');
+  if (drop) {
+    saveAdded(prefs.added.filter((m) => m.id !== drop.dataset.drop));
+    renderModelPill();
+    return renderCatalog();
+  }
+  const pick = event.target.closest('[data-pick]');
+  if (!pick) return;
+  const model = catalog.find((m) => m.id === pick.dataset.pick);
+  if (!prefs.added.some((m) => m.id === model.id)) saveAdded([...prefs.added, { id: model.id, heavy: model.heavy, images: model.images }]);
+  setModel(`puter|${model.id}`, catalogSlot);
+  closeOverlays();
+  $('#input').focus();
+});
+
+/* ---------- window controls ---------- */
+
+async function togglePin() {
+  const pinned = await window.omni?.togglePin();
+  const button = $('#pinBtn');
+  button.classList.toggle('active', !!pinned);
+  button.setAttribute('aria-pressed', String(!!pinned));
+  button.title = pinned ? 'Unpin' : 'Pin on top';
+  button.innerHTML = `<i class="${pinned ? 'ph-fill' : 'ph'} ph-push-pin"></i>`;
+}
+
+/* ---------- events ---------- */
+
+$('#minBtn').addEventListener('click', () => window.omni?.minimize());
+$('#maxBtn').addEventListener('click', () => window.omni?.maximize());
+$('#closeBtn').addEventListener('click', () => { persist(); window.omni?.close(); });
+$('#pinBtn').addEventListener('click', togglePin);
+window.omni?.onMaximizeChange((maximized) => {
+  $('#maxBtn').title = maximized ? 'Restore' : 'Maximize';
+  $('#maxBtn').innerHTML = `<i class="ph ${maximized ? 'ph-copy-simple' : 'ph-square'}"></i>`;
+});
+
+$('#sidebarToggle').addEventListener('click', toggleSidebar);
+$('#newChatBtn').addEventListener('click', newChat);
+$('#searchInput').addEventListener('input', renderSidebar);
+$('#settingsBtn').addEventListener('click', openSettings);
+
+for (const [slot, { suffix }] of Object.entries(SLOTS)) {
+  $(`#modelPill${suffix}`).addEventListener('click', () => toggleModelMenu(undefined, slot));
+  $(`#modelMenu${suffix}`).addEventListener('click', (event) => {
+    if (event.target.closest('[data-add]')) return openCatalog(slot);
+    const item = event.target.closest('[data-model]');
+    if (!item) return;
+    setModel(item.dataset.model, slot);
+    closeMenus();
+    $('#input').focus();
+  });
+}
+
+document.addEventListener('pointerdown', (event) => {
+  for (const [slot, { suffix }] of Object.entries(SLOTS)) {
+    if (!$(`#modelMenu${suffix}`).parentElement.contains(event.target)) toggleModelMenu(false, slot);
+  }
+  if (!event.target.closest('#drawer, #drawerBtn, .overlay')) setDrawer(false);
+  if (confirmDeleteId && !event.target.closest('[data-row="delete"]')) {
+    confirmDeleteId = null;
+    // Re-render after the click lands, so the pressed element is still there.
+    setTimeout(renderSidebar, 150);
+  }
+});
+
+$('#chatList').addEventListener('click', (event) => {
+  const row = event.target.closest('.chat-row');
+  if (!row || event.target.closest('.rename-input')) return;
+  const { id } = row.dataset;
+  const action = event.target.closest('[data-row]')?.dataset.row;
+  if (action === 'pin') {
+    const chat = chats.find((c) => c.id === id);
+    chat.pinned = !chat.pinned;
+    persist();
+    renderSidebar();
+  } else if (action === 'rename') {
+    renamingId = id;
+    renderSidebar();
+  } else if (action === 'export') {
+    exportChat(chats.find((c) => c.id === id));
+  } else if (action === 'delete') {
+    if (confirmDeleteId === id) return deleteChat(id);
+    confirmDeleteId = id;
+    renderSidebar();
+  } else if (id !== activeId) {
+    selectChat(id);
+  }
+});
+$('#chatList').addEventListener('dblclick', (event) => {
+  const row = event.target.closest('.chat-row');
+  if (!row || event.target.closest('[data-row], .rename-input')) return;
+  renamingId = row.dataset.id;
+  renderSidebar();
+});
+$('#chatList').addEventListener('keydown', (event) => {
+  if (event.target.classList.contains('rename-input')) {
+    if (event.key === 'Enter') commitRename(true);
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      commitRename(false);
+    }
+  } else if (event.key === 'Enter' && event.target.classList.contains('chat-row')) {
+    selectChat(event.target.dataset.id);
+  }
+});
+$('#chatList').addEventListener('focusout', (event) => {
+  if (event.target.classList.contains('rename-input') && renamingId) commitRename(true);
+});
+
+$('#thread').addEventListener('click', (event) => {
+  const suggestion = event.target.closest('[data-suggestion]');
+  if (suggestion) {
+    $('#input').value = SUGGESTIONS[suggestion.dataset.suggestion][2];
+    autosize();
+    updateSendButton();
+    $('#input').focus();
+    return;
+  }
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  const { action } = button.dataset;
+  const id = button.closest('.message').dataset.id;
+  const message = activeChat().messages.find((m) => m.id === id);
+  if (action === 'copy') {
+    const block = button.closest('.code-block');
+    copy(button, block ? block.querySelector('code').textContent : message.content);
+  } else if (action === 'canvas') {
+    const block = button.closest('.code-block');
+    openCanvas(block.querySelector('code').textContent, block.dataset.lang);
+  } else if (action === 'fork') {
+    fork(id);
+  } else if (action === 'preview') {
+    togglePreview(button);
+  } else if (action === 'regenerate') {
+    regenerate(id);
+  } else if (action === 'edit') {
+    if (streams.size) return toast('Stop the current reply first.');
+    const previous = activeChat().messages.find((m) => m.id === editingId);
+    editingId = id;
+    if (previous) refreshMessage(previous);
+    pinnedToBottom = false;
+    refreshMessage(message);
+    $('.edit-input').focus();
+  } else if (action === 'cancel-edit') {
+    editingId = null;
+    refreshMessage(message);
+  } else if (action === 'save-edit') {
+    saveEdit(id);
+  }
+});
+$('#thread').addEventListener('keydown', (event) => {
+  if (!event.target.classList.contains('edit-input')) return;
+  const id = event.target.closest('.message').dataset.id;
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    saveEdit(id);
+  } else if (event.key === 'Escape') {
+    event.stopPropagation();
+    editingId = null;
+    refreshMessage(activeChat().messages.find((m) => m.id === id));
+  }
+});
+
+$('#scroll').addEventListener('scroll', () => {
+  const el = $('#scroll');
+  pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  $('#jumpBtn').classList.toggle('show', !pinnedToBottom);
+});
+$('#jumpBtn').addEventListener('click', () => {
+  pinnedToBottom = true;
+  scrollToBottom();
+});
+
+$('#input').addEventListener('input', () => {
+  autosize();
+  updateSendButton();
+});
+$('#input').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    send();
+  }
+});
+$('#sendBtn').addEventListener('click', () => (streams.size ? stopStream() : send()));
+
+$('#attachBtn').addEventListener('click', () => $('#fileInput').click());
+$('#fileInput').addEventListener('change', (event) => {
+  addFiles([...event.target.files]);
+  event.target.value = '';
+});
+$('#attachments').addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { id } = button.closest('figure').dataset;
+  attachments = attachments.filter((a) => a.id !== id);
+  renderAttachments();
+});
+document.addEventListener('paste', (event) => {
+  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay'].some(isOpen)) return;
+  const files = [...(event.clipboardData?.files || [])];
+  if (!files.length) return; // plain text pastes normally
+  event.preventDefault();
+  addFiles(files);
+});
+let dragDepth = 0;
+const showDrop = (on) => $('#dropOverlay').classList.toggle('open', on);
+const hasFiles = (event) => event.dataTransfer?.types.includes('Files');
+document.addEventListener('dragenter', (event) => {
+  if (!hasFiles(event)) return;
+  dragDepth += 1;
+  showDrop(true);
+});
+document.addEventListener('dragleave', (event) => {
+  if (!hasFiles(event)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) showDrop(false);
+});
+// Dropped files must never navigate the window away from the app.
+document.addEventListener('dragover', (event) => event.preventDefault());
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  showDrop(false);
+  closeOverlays();
+  addFiles([...(event.dataTransfer?.files || [])]);
+});
+
+$('#personas').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-persona]');
+  if (!button) return;
+  setPersona(button.dataset.persona);
+});
+$('#customPrompt').addEventListener('input', (event) => {
+  prefs.customPrompt = event.target.value;
+  persistPrefs();
+});
+
+$('#paletteInput').addEventListener('input', () => {
+  paletteIndex = 0;
+  renderPalette();
+});
+$('#paletteInput').addEventListener('keydown', (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (step && paletteItems.length) {
+    event.preventDefault();
+    paletteIndex = (paletteIndex + step + paletteItems.length) % paletteItems.length;
+    renderPalette();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    runPaletteItem(paletteIndex);
+  }
+});
+$('#paletteList').addEventListener('click', (event) => {
+  const item = event.target.closest('[data-index]');
+  if (item) runPaletteItem(Number(item.dataset.index));
+});
+
+for (const id of ['#paletteOverlay', '#catalogOverlay', '#settingsOverlay']) {
+  $(id).addEventListener('pointerdown', (event) => {
+    if (event.target === event.currentTarget) closeOverlays();
+  });
+}
+$('#settingsForm').addEventListener('submit', saveSettings);
+$('#settingsClose').addEventListener('click', closeOverlays);
+$('#settingsCancel').addEventListener('click', closeOverlays);
+$('#signOutBtn').addEventListener('click', () => {
+  window.puter.auth.signOut();
+  $('#signOutBtn').hidden = true;
+  toast('Signed out of Puter');
+});
+
+document.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if (event.ctrlKey && !event.altKey && key === 'k') {
+    event.preventDefault();
+    if (isOpen('#paletteOverlay')) closeOverlays();
+    else openPalette();
+  } else if (event.ctrlKey && !event.altKey && key === 'n') {
+    event.preventDefault();
+    newChat();
+  } else if (event.ctrlKey && !event.altKey && key === 'b') {
+    event.preventDefault();
+    toggleSidebar();
+  } else if (event.ctrlKey && !event.altKey && (event.code === 'Backslash' || event.key === '\\')) {
+    event.preventDefault();
+    setCanvasOpen(!isCanvasOpen());
+  } else if (event.key === 'Escape') {
+    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
+      closeOverlays();
+      $('#input').focus();
+    } else {
+      stopStream();
+    }
+  }
+});
+
+window.addEventListener('beforeunload', persist);
+window.addEventListener('resize', renderPersona);
+window.addEventListener('online', updateStatus);
+window.addEventListener('offline', updateStatus);
+
+$('#arenaBtn').addEventListener('click', () => setArena(!prefs.arena));
+$('#canvasBtn').addEventListener('click', () => setCanvasOpen(!isCanvasOpen()));
+$('#drawerBtn').addEventListener('click', () => setDrawer(!isOpen('#drawer')));
+$('#drawerClose').addEventListener('click', () => setDrawer(false));
+$('#swatches').addEventListener('click', (event) => {
+  const swatch = event.target.closest('[data-accent]');
+  if (swatch) updateAppearance('accent', swatch.dataset.accent);
+});
+for (const name of Object.keys(RANGES)) {
+  $(`#${name}`).addEventListener('input', (event) => updateAppearance(name, Number(event.target.value)));
+}
+for (const name of ['reduceMotion', 'useTemperature']) {
+  $(`#${name}`).addEventListener('change', (event) => updateAppearance(name, event.target.checked));
+}
+$('#personaSelect').addEventListener('change', (event) => setPersona(event.target.value));
+$('#keyTabs').addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-tab]');
+  if (tab) showKeyTab(tab.dataset.tab);
+});
+
+/* ---------- start ---------- */
+
+$('#customPrompt').value = prefs.customPrompt;
+$('#personaSelect').innerHTML = [...document.querySelectorAll('#personas button')].map((b) => `<option value="${b.dataset.persona}">${b.textContent}</option>`).join('');
+$('#drawer').inert = true;
+applyAppearance(prefs);
+initSpotlight();
+initCanvas(prefs, persistPrefs, copy);
+initVoice({
+  button: $('#micBtn'),
+  bars: $('#bars'),
+  toast,
+  onText: (text) => {
+    const input = $('#input');
+    input.value = `${input.value}${input.value && !/\s$/.test(input.value) ? ' ' : ''}${text}`;
+    autosize();
+    updateSendButton();
+  }
+});
+applyArena();
+applySidebar();
+renderModelPill();
+renderSidebar();
+renderThread();
+renderPersona();
+document.fonts.ready.then(renderPersona);
+$('#input').focus();
