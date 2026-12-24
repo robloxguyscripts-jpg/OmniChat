@@ -35,7 +35,6 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 - **Arena voting** with your own model ranking
 
 **Control**
-- An estimated cost under each reply
 - Retry any reply with another model; a failed reply offers a cheaper one
 
 **App**
