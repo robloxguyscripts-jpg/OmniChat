@@ -259,6 +259,14 @@ function newChat() {
   selectChat(null);
 }
 
+// Lets the row slide away before the list is rebuilt.
+function removeChat(id) {
+  const row = $(`.chat-row[data-id="${id}"]`);
+  if (!row || prefs.reduceMotion) return deleteChat(id);
+  row.classList.add('leaving');
+  setTimeout(() => deleteChat(id), 220);
+}
+
 function deleteChat(id) {
   if ([...streams.values()].some((s) => s.chatId === id)) stopStream();
   chats = chats.filter((c) => c.id !== id);
@@ -568,6 +576,13 @@ function generate(chat, only) {
   replies.forEach((reply, i) => run(chat, reply, entries[i]));
 }
 
+function launch() {
+  const button = $('#sendBtn');
+  button.classList.remove('launch');
+  void button.offsetWidth; // restart the animation
+  button.classList.add('launch');
+}
+
 function send() {
   const input = $('#input');
   const content = input.value.trim();
@@ -588,6 +603,7 @@ function send() {
   const message = { id: store.uid(), role: 'user', content, images: attachments.filter((a) => a.url).map((a) => a.url), files: attachments.filter((a) => !a.url).map(({ name, text }) => ({ name, text })) };
   chat.messages.push(message);
   appendMessage(message, true);
+  launch();
 
   input.value = '';
   attachments = [];
@@ -1094,7 +1110,7 @@ $('#chatList').addEventListener('click', (event) => {
   } else if (action === 'export') {
     exportChat(chats.find((c) => c.id === id));
   } else if (action === 'delete') {
-    if (confirmDeleteId === id) return deleteChat(id);
+    if (confirmDeleteId === id) return removeChat(id);
     confirmDeleteId = id;
     renderSidebar();
   } else {
@@ -1300,17 +1316,17 @@ $('#signOutBtn').addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
-  if (event.ctrlKey && !event.altKey && key === 'k') {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'k') {
     event.preventDefault();
     if (isOpen('#paletteOverlay')) closeOverlays();
     else openPalette();
-  } else if (event.ctrlKey && !event.altKey && key === 'n') {
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'n') {
     event.preventDefault();
     newChat();
-  } else if (event.ctrlKey && !event.altKey && key === 'b') {
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'b') {
     event.preventDefault();
     toggleSidebar();
-  } else if (event.ctrlKey && !event.altKey && (event.code === 'Backslash' || event.key === '\\')) {
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'Backslash' || event.key === '\\')) {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
@@ -1374,6 +1390,12 @@ renderSidebar();
 renderThread();
 renderPersona();
 renderFolder();
+// macOS: native traffic lights and the Cmd key.
+document.body.dataset.platform = window.omni?.platform || '';
+if (window.omni?.platform === 'darwin') {
+  document.querySelectorAll('kbd').forEach((el) => { el.textContent = el.textContent.replace('Ctrl', 'Cmd'); });
+  document.querySelectorAll('[title*="Ctrl"]').forEach((el) => { el.title = el.title.replace('Ctrl', 'Cmd'); });
+}
 document.fonts.ready.then(renderPersona);
 initExtras({
   prefs,

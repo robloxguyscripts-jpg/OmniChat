@@ -1,0 +1,83 @@
+name: Build
+
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest, args: --win }
+          - { name: mac-arm64, os: macos-latest, args: --mac --arm64 }
+          - { name: mac-x64, os: macos-15-intel, args: --mac --x64 }
+          - { name: linux, os: ubuntu-latest, args: --linux }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx electron-builder ${{ matrix.args }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Test packaged files (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js
+      - name: Test packaged files (macOS)
+        if: runner.os == 'macOS'
+        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js
+      - name: Test packaged files (Linux)
+        if: runner.os == 'Linux'
+        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js
+
+      - name: Launch the built app (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir shots && node test/launch.js dist/OmniChat.exe shots/windows.png
+      - name: Launch the built app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir shots
+          hdiutil attach dist/*.dmg -mountpoint /tmp/omni -nobrowse
+          cp -R /tmp/omni/OmniChat.app /tmp/OmniChat.app
+          hdiutil detach /tmp/omni
+          codesign --verify --deep --strict /tmp/OmniChat.app
+          node test/launch.js /tmp/OmniChat.app/Contents/MacOS/OmniChat shots/${{ matrix.name }}.png
+      - name: Launch the AppImage and the deb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir shots
+          chmod +x dist/*.AppImage
+          status=0
+          xvfb-run -a node test/launch.js dist/*.AppImage shots/linux-appimage.png || status=1
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a node test/launch.js /opt/OmniChat/omnichat shots/linux-deb.png || status=1
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error

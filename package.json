@@ -1,15 +1,16 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "1.0.31",
-  "description": "OmniChat, a hybrid AI chat client for Windows 11",
+  "version": "1.0.40",
+  "description": "OmniChat, a hybrid AI chat client for Windows, macOS and Linux",
   "author": "OmniChat contributors",
   "license": "MIT",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win portable",
+    "test": "electron test/e2e.js"
   },
   "build": {
     "appId": "app.omnichat.desktop",
@@ -36,6 +37,30 @@
     },
     "portable": {
       "artifactName": "OmniChat.exe"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "OmniChat-mac-${arch}.${ext}",
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "OmniChat uses the microphone for voice input."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "OmniChat-linux-${arch}.${ext}",
+      "category": "Utility",
+      "icon": "assets/icon.png",
+      "maintainer": "robloxguyscripts-jpg <228617713+robloxguyscripts-jpg@users.noreply.github.com>"
     }
   },
   "devDependencies": {
@@ -52,5 +77,6 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/robloxguyscripts-jpg/OmniChat.git"
-  }
+  },
+  "homepage": "https://github.com/robloxguyscripts-jpg/OmniChat"
 }

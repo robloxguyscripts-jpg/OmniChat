@@ -89,7 +89,9 @@ function signInWithBrowser() {
 let tray = null;
 let quitting = false;
 let keepInTray = false;
-const HOTKEY = 'Control+Shift+Space';
+const isMac = process.platform === 'darwin';
+const isLinux = process.platform === 'linux';
+const HOTKEY = 'CommandOrControl+Shift+Space';
 
 function showWindow() {
   if (!mainWindow) return;
@@ -202,7 +204,8 @@ function createWindow() {
     height: 820,
     minWidth: 880,
     minHeight: 620,
-    frame: false,
+    // macOS keeps its own traffic lights; elsewhere the page draws the buttons.
+    ...(isMac ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 15 } } : { frame: false }),
     backgroundColor: '#090A0D',
     title: 'OmniChat',
     show: false,
@@ -328,7 +331,8 @@ handleWindowControl('update:install', installUpdate);
 
 ipcMain.handle('app:configure', (event, options) => {
   if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;
-  keepInTray = options?.keepInTray === true;
+  // Many Linux desktops show no tray, which would leave a hidden window unreachable.
+  keepInTray = !isLinux && options?.keepInTray === true;
   globalShortcut.unregisterAll();
   const hotkeyOk = options?.hotkey === true && globalShortcut.register(HOTKEY, toggleWindow);
   return { hotkeyOk };
@@ -338,10 +342,12 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', showWindow);
+  app.on('activate', showWindow);
   app.on('before-quit', () => { quitting = true; });
 
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
+    // Without an Edit menu, macOS has no copy, paste or quit shortcuts.
+    Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
     try {
       await startServer();
     } catch (error) {
@@ -351,7 +357,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     restrictPermissions();
     createWindow();
-    createTray();
+    try {
+      createTray();
+    } catch (error) {
+      console.warn('No system tray', error.message);
+    }
   });
 
   app.on('window-all-closed', () => app.quit());

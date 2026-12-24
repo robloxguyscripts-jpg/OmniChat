@@ -58,8 +58,8 @@ function renderTool() {
       : '<div class="list-empty">No votes yet. Turn on Arena, ask something, then press "Prefer this" under the better answer.</div>';
   } else {
     body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
-        <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with Ctrl+Shift+Space</label>
-        <label class="check"><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
+        <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${window.omni?.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+Space</label>
+        <label class="check" ${window.omni?.platform === 'linux' ? 'hidden' : ''}><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
         <span id="hotkeyNote"></span></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
         <label class="check"><input type="checkbox" data-pref="autoUpdateCheck" ${prefs.autoUpdateCheck ? 'checked' : ''}>Check GitHub for a new version at startup</label>
@@ -71,7 +71,7 @@ function renderTool() {
 
 async function applyNative() {
   const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, keepInTray: app.prefs.keepInTray });
-  if (app.prefs.hotkey && result && !result.hotkeyOk) app.toast('Ctrl+Shift+Space is taken by another program.');
+  if (app.prefs.hotkey && result && !result.hotkeyOk) app.toast('The global shortcut is taken by another program.');
 }
 
 /* ---------- updates ---------- */
