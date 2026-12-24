@@ -193,6 +193,18 @@ function insertPrompt(i) {
   input.focus();
 }
 
+/* ---------- sign in through the web browser ---------- */
+
+async function browserSignIn() {
+  app.toast('Finish signing in in your browser, then allow OmniChat.');
+  const token = await window.omni?.signInWithBrowser();
+  if (!token || !window.puter) return;
+  app.stop(); // the request still waiting on the popup cannot finish
+  window.puter.setAuthToken(token);
+  $('#authHelp').hidden = true;
+  app.toast('Signed in. Press Regenerate or send your message again.');
+}
+
 /* ---------- start ---------- */
 
 export async function initExtras(hooks) {
@@ -257,6 +269,9 @@ export async function initExtras(hooks) {
     if (pref !== 'autoUpdateCheck') applyNative();
   });
 
+  window.omni?.onAuthPopup(() => { $('#authHelp').hidden = !!window.puter?.auth?.isSignedIn?.(); });
+  document.querySelectorAll('[data-browser-signin]').forEach((button) => button.addEventListener('click', browserSignIn));
+  $('#authHelpClose').addEventListener('click', () => { $('#authHelp').hidden = true; });
   $('#updateBanner button').addEventListener('click', () => $('#updateBanner').classList.remove('show'));
 
   app.version = await window.omni?.version();

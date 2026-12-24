@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage } = require('electron');
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -43,6 +44,47 @@ const MIME = {
 
 let mainWindow = null;
 let server = null;
+const popups = new Set();
+let cancelSignIn = null;
+
+// Puter's own "sign in with the system browser" flow: the site asks the user to
+// share the account, then redirects to a one-off local address with the token.
+function signInWithBrowser() {
+  cancelSignIn?.();
+  const state = crypto.randomBytes(32).toString('base64url');
+  return new Promise((resolve) => {
+    const finish = (token) => {
+      clearTimeout(timer);
+      callbackServer.close();
+      cancelSignIn = null;
+      resolve(token);
+    };
+    const callbackServer = http.createServer((req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      const token = url.searchParams.get('token');
+      if (url.pathname !== '/' || url.searchParams.get('state') !== state || !token) {
+        res.writeHead(400).end('Invalid sign-in callback.');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' })
+        .end('<body style="background:#090A0D;color:#E6E8EC;font:16px sans-serif;text-align:center;padding-top:20vh">Signed in. You can close this tab and return to OmniChat.</body>');
+      popups.forEach((popup) => popup.close());
+      showWindow();
+      finish(token);
+    });
+    const timer = setTimeout(() => finish(null), 5 * 60 * 1000);
+    cancelSignIn = () => finish(null);
+    callbackServer.once('error', () => finish(null));
+    callbackServer.listen(0, '127.0.0.1', () => {
+      const callback = new URL(`http://127.0.0.1:${callbackServer.address().port}/`);
+      callback.searchParams.set('state', state);
+      const signIn = new URL('https://puter.com/');
+      signIn.searchParams.set('action', 'authme');
+      signIn.searchParams.set('redirectURL', callback.href);
+      shell.openExternal(signIn.href).catch(() => finish(null));
+    });
+  });
+}
 let tray = null;
 let quitting = false;
 let keepInTray = false;
@@ -125,7 +167,7 @@ function openExternally(value) {
 
 const POPUP_OPTIONS = {
   width: 520,
-  height: 720,
+  height: 660, // leaves room for the sign-in help bar below it
   frame: true,
   autoHideMenuBar: true,
   backgroundColor: '#ffffff',
@@ -180,7 +222,12 @@ function createWindow() {
   });
 
   contents.on('did-create-window', (child) => {
-    child.on('closed', () => setTimeout(saveLogin, 1000));
+    popups.add(child);
+    contents.send('auth:popup');
+    child.on('closed', () => {
+      popups.delete(child);
+      setTimeout(saveLogin, 1000);
+    });
     child.setMenuBarVisibility(false);
     // Sign-in providers may open a further popup from inside the Puter window.
     child.webContents.setWindowOpenHandler(({ url }) => {
@@ -251,6 +298,7 @@ handleWindowControl('window:toggle-pin', (win) => {
 });
 handleWindowControl('window:close', (win) => win.close());
 handleWindowControl('app:version', () => app.getVersion());
+handleWindowControl('auth:browser', signInWithBrowser);
 
 ipcMain.handle('app:configure', (event, options) => {
   if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;

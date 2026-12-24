@@ -527,6 +527,11 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 .update-banner > i { color: var(--accent); }
 .update-banner a { display: flex; align-items: center; text-decoration: none; }
 
+/* Sign-in help, shown under the Puter window */
+.auth-help { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 6px; padding: 7px; border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.55); background: var(--raised); box-shadow: var(--edge), 0 0 36px rgba(var(--accent-rgb), 0.3); white-space: nowrap; }
+.auth-help .btn { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; }
+.auth-help i { color: var(--accent); }
+
 /* Edge polish */
 .composer-wrap { position: relative; container-type: inline-size; }
 .jump-btn { bottom: calc(100% + 8px); z-index: 5; }

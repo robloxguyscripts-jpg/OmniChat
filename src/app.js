@@ -1379,6 +1379,7 @@ initExtras({
   prefs,
   persistPrefs,
   toast,
+  stop: stopStream,
   closeOverlays,
   chats: () => chats,
   settings: () => settings,

@@ -85,6 +85,8 @@ The result is `dist/OmniChat.exe`. It is not code-signed, so Windows SmartScreen
 
 ### Signing in with Puter
 
+If the Puter window does not work, click **Window not working? Click here** under it (or **Sign in with browser** in Settings). Sign in on puter.com in your own browser and allow OmniChat.
+
 Puter.js uses a **User-Pays** model: the app has no API key of its own, and each person's usage counts against their own Puter account.
 
 1. Pick a model under **Free (No Key Required)** and send a message.
