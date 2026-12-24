@@ -551,3 +551,20 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 .model-pill-name { min-width: 0; }
 .window-controls, .title-tools, #arenaBtn { flex: none; }
 @media (max-width: 1100px) { body.arena .model-pill-name { max-width: 120px !important; } body.arena .titlebar-left { gap: 6px; } body.arena .versus { display: none; } }
+
+/* Small entrances. Additive; :where keeps specificity low so other effects still win. */
+@keyframes rise-in { from { opacity: 0; translate: 0 8px; } }
+:where(.thread) > :where(.message:not(.enter), .arena-row, .empty) { animation: rise-in calc(0.35s * var(--t)) var(--spring) backwards; }
+:where(.model-menu.open) .menu-item, :where(.drawer.open .drawer-body, .toolbox .modal-body) > *, .slash-menu.open, .folder-chip, .auth-help, .update-banner.show { animation: rise-in calc(0.3s * var(--t)) var(--spring) backwards; }
+:where(.model-menu.open) .menu-item:nth-child(n+3), :where(.drawer.open .drawer-body, .toolbox .modal-body) > :nth-child(n+2) { animation-delay: calc(40ms * var(--t)); }
+:where(.model-menu.open) .menu-item:nth-child(n+7), :where(.drawer.open .drawer-body, .toolbox .modal-body) > :nth-child(n+4) { animation-delay: calc(80ms * var(--t)); }
+@keyframes pop-in { from { opacity: 0; scale: 0.92; } }
+:where(.overlay.open) :is(.modal-head, .modal-tabs, .palette-search, .palette-list), #settingsForm fieldset:not([hidden]), .canvas-code, .canvas-stage { animation: rise-in calc(0.35s * var(--t)) var(--spring) backwards; }
+.attachments > figure, .toast.show, .msg-actions .cost { animation: pop-in calc(0.3s * var(--t)) var(--spring) backwards; }
+.icon-btn > i, .win-btn > i, .act > i, .tool-btn > i, .foot-btn > i, .new-chat > i, .suggestions button > i { transition: scale calc(0.25s * var(--t)) var(--spring), rotate calc(0.35s * var(--t)) var(--spring); }
+.icon-btn:hover > i, .win-btn:hover > i, .act:hover > i, .tool-btn:hover > i, .suggestions button:hover > i { scale: 1.18; }
+.foot-btn:hover > i, .new-chat:hover > i { rotate: 90deg; }
+.model-pill > i { transition: rotate calc(0.3s * var(--t)) var(--spring); }
+.model-pill[aria-expanded="true"] > i { rotate: 180deg; }
+.swatches button:hover { scale: 1.15; }
+.swatches button { transition: scale calc(0.25s * var(--t)) var(--spring); }

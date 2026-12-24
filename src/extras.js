@@ -91,6 +91,8 @@ async function checkForUpdate(manual) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const release = await response.json();
     if (!app.version || !isNewer(release.tag_name, app.version)) {
+      $('#updateBanner').classList.remove('show');
+      $('#updateBtn').classList.remove('active');
       if (manual) app.toast('You have the latest version.');
       return;
     }

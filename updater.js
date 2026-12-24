@@ -66,7 +66,7 @@ function swapAndRestart(downloaded, exe) {
     // A detached PowerShell with no console never runs, so cmd's "start" launches it.
     const script = Buffer.from(SWAP, 'utf16le').toString('base64');
     const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', script], {
-      detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, OMNI_NEW: downloaded, OMNI_EXE: exe }
+      detached: true, stdio: 'ignore', windowsHide: true, cwd: require('node:path').dirname(exe), env: { ...process.env, OMNI_NEW: downloaded, OMNI_EXE: exe }
     });
     child.once('error', reject);
     child.once('spawn', () => {
