@@ -47,7 +47,7 @@ async function connect(url) {
 
 async function target(port, match) {
   for (let i = 0; i < 90; i += 1) {
-    const list = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => []);
+    const list = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json()).catch(() => []);
     const found = list.find(match);
     if (found) return found;
     await wait(1000);
@@ -104,7 +104,9 @@ async function main() {
     throw new Error('the new exe did not start');
   }
 
+  console.log('waiting for the new window');
   const again = await connect((await target(PAGE, appPage)).webSocketDebuggerUrl);
+  console.log('connected to the new window');
   await wait(3000);
   if (await again('performance.timeOrigin') === first) throw new Error('this is still the old window');
   console.log('PASS restarted', await again('window.omni.version()'));
@@ -116,6 +118,16 @@ async function main() {
   console.log('PASS replaced');
 }
 
+// What is running and listening, for when the new build does not show up.
+function report() {
+  if (process.platform !== 'linux') return;
+  try {
+    console.log(execFileSync('sh', ['-c', 'ps -eo pid,ppid,stat,args | grep -i [o]mnichat | cut -c1-220; ss -ltnp | grep -E "9333|9334|47615"; true']).toString());
+  } catch (error) {
+    console.log(error.message);
+  }
+}
+
 function stop() {
   try {
     if (process.platform === 'win32') execFileSync('taskkill', ['/im', 'OmniChat.exe', '/t', '/f'], { stdio: 'ignore' });
@@ -123,7 +135,7 @@ function stop() {
   } catch { /* already gone */ }
 }
 
-const deadline = setTimeout(() => { console.log('FAIL update: timed out'); stop(); process.exit(1); }, 420000);
+const deadline = setTimeout(() => { console.log('FAIL update: timed out'); report(); stop(); process.exit(1); }, 420000);
 main()
-  .then(() => 0, (error) => { console.log(`FAIL update: ${error.message}`); return 1; })
+  .then(() => 0, (error) => { console.log(`FAIL update: ${error.message}`); report(); return 1; })
   .then((code) => { clearTimeout(deadline); stop(); process.exit(code); });
