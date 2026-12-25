@@ -3,7 +3,7 @@ import { renderMarkdown } from './markdown.js';
 import { selectSegment, slidePill } from './appearance.js';
 
 const $ = (selector) => document.querySelector(selector);
-const KINDS = { html: 'html', svg: 'html', css: 'css', javascript: 'js', js: 'js', markdown: 'md', md: 'md' };
+const KINDS = { python: 'run', py: 'run', c: 'run', cpp: 'run', 'c++': 'run', java: 'run', html: 'html', svg: 'html', css: 'css', javascript: 'js', js: 'js', markdown: 'md', md: 'md' };
 
 let kind = 'html';
 let timer = 0;
@@ -32,7 +32,67 @@ function toDocument(code) {
   return code;
 }
 
+/* Python, C, C++ and Java run on the computer, only when Run is pressed. */
+
+let language = '';
+let busy = false;
+
+const button = (icon, label) => `<i class="ph ph-${icon}"></i> ${label}`;
+
+function runView() {
+  const view = document.createElement('div');
+  view.className = 'run';
+  view.innerHTML = `<div class="run-bar"><button class="btn primary" data-run>${button('play', 'Run')}</button>
+    <button class="btn" data-get hidden></button><span class="run-note">Runs on this computer. Input is not supported.</span></div>
+    <pre class="run-out"></pre>`;
+  view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : runCode()));
+  view.querySelector('[data-get]').addEventListener('click', download);
+  return view;
+}
+
+function setBusy(value, text) {
+  busy = value;
+  const run = $('#canvasStage [data-run]');
+  if (run) run.innerHTML = value ? button('stop-circle', 'Stop') : button('play', 'Run');
+  if (text !== undefined) show(text);
+}
+
+const show = (text) => {
+  const out = $('#canvasStage .run-out');
+  if (out) out.textContent = text;
+};
+
+async function runCode() {
+  if (busy) return;
+  if (!window.omni?.code) return show('Running code needs the desktop app.');
+  const view = $('#canvasStage .run');
+  setBusy(true, 'Running...');
+  const result = await window.omni.code.run(language, $('#canvasCode').value).catch((error) => ({ ok: false, output: error.message }));
+  // The Canvas may show something else by now.
+  if (view !== $('#canvasStage .run')) return setBusy(false);
+  const get = view.querySelector('[data-get]');
+  get.hidden = !result.missing;
+  if (result.missing) get.innerHTML = button('download-simple', `Download ${result.label}`);
+  setBusy(false, result.missing ? `${result.label} is not installed. The download is ${result.size}, is checked against its SHA-256 and is kept for next time.` : result.output);
+}
+
+async function download() {
+  const get = $('#canvasStage [data-get]');
+  get.disabled = true;
+  show('Downloading...');
+  const result = await window.omni.code.download(language);
+  get.disabled = false;
+  if (!result.ok) return show(result.output);
+  get.hidden = true;
+  runCode();
+}
+
 function refresh() {
+  $('#canvas').classList.toggle('runs', kind === 'run');
+  if (kind === 'run') {
+    if (!$('#canvasStage .run')) $('#canvasStage').replaceChildren(runView());
+    return;
+  }
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.title = 'Canvas preview';
@@ -57,13 +117,16 @@ function showPane(pane) {
   $('#canvas').dataset.pane = pane;
 }
 
-export function openCanvas(code, language) {
-  kind = canvasKind(language) || 'html';
-  $('#canvasLang').textContent = language || 'html';
+export function openCanvas(code, lang, run = false) {
+  language = lang;
+  kind = canvasKind(lang) || 'html';
+  $('#canvasStage').replaceChildren();
+  $('#canvasLang').textContent = lang || 'html';
   $('#canvasCode').value = code;
   showPane('preview');
   setCanvasOpen(true);
   refresh();
+  if (run && kind === 'run') runCode();
 }
 
 export function initCanvas(prefs, savePrefs, copyText) {
@@ -109,7 +172,8 @@ export function initCanvas(prefs, savePrefs, copyText) {
       document.execCommand('insertText', false, '  ');
     }
   });
-  $('#canvasReload').addEventListener('click', refresh);
+  $('#canvasReload').addEventListener('click', () => (kind === 'run' ? runCode() : refresh()));
+  window.omni?.code?.onProgress((text) => show(`Downloading... ${text}`));
   $('#canvasCopy').addEventListener('click', (event) => copyText(event.currentTarget, $('#canvasCode').value));
   $('#canvasClose').addEventListener('click', () => setCanvasOpen(false));
 }

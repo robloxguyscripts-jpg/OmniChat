@@ -692,3 +692,12 @@ body.approval { border: 1px solid rgba(var(--accent-rgb), 0.45); box-shadow: ins
 .approval-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
 .approval .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; }
 .approval .btn.primary { box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.45); }
+
+/* Running code in the Canvas */
+.run { display: flex; flex-direction: column; gap: 10px; width: 100%; height: 100%; min-height: 0; padding: 12px; }
+.run-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.run .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; }
+.run .btn[hidden] { display: none; }
+.run-note { color: var(--faint); font-size: 12px; }
+.run-out { flex: 1; min-height: 0; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--mono); user-select: text; background: var(--side); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--edge); }
+.canvas.runs #viewportTabs { display: none; }

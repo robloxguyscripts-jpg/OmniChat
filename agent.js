@@ -132,8 +132,8 @@ function risk(command) {
 }
 
 const TOOLS = [
-  ['web_search', 'Search the web. Use it for anything that may have changed recently.', { query: 'string' }],
-  ['web_fetch', 'Read a web page as text.', { url: 'string' }],
+  ['web_search', 'Search the web and read the top articles. Use it for anything that may have changed recently.', { query: 'string' }],
+  ['web_fetch', 'Read an article or web page as text, to answer about it or summarize it.', { url: 'string' }],
   ['list_files', 'List a folder in the workspace.', { path: 'string (optional)' }],
   ['read_file', 'Read a text file.', { path: 'string' }],
   ['write_file', 'Create or replace a text file.', { path: 'string', content: 'string' }],
@@ -162,48 +162,101 @@ function publicUrl(value) {
   return url.href;
 }
 
-async function get(fetcher, url) {
-  const response = await fetcher(url, { signal: AbortSignal.timeout(20000), headers: { 'Accept-Language': 'en' } });
+// Many sites answer 403 to anything that does not look like a browser.
+const SYSTEM = { win32: 'Windows NT 10.0; Win64; x64', darwin: 'Macintosh; Intel Mac OS X 10_15_7' }[process.platform] || 'X11; Linux x86_64';
+const BROWSER = {
+  'User-Agent': `Mozilla/5.0 (${SYSTEM}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${(process.versions.chrome || '140').split('.')[0]}.0.0.0 Safari/537.36`,
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5',
+  'Accept-Language': 'en-US,en;q=0.9'
+};
+
+async function get(fetcher, url, ms = 20000) {
+  const response = await fetcher(url, { signal: AbortSignal.timeout(ms), headers: BROWSER });
+  if ([401, 402, 403, 429, 451].includes(response.status)) {
+    throw new Error(`This site refuses automated readers (HTTP ${response.status}). Use another source from the search results.`);
+  }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   if (response.url) publicUrl(response.url);
+  const type = response.headers?.get('content-type') || '';
+  if (type && !/text|html|xml|json/i.test(type)) throw new Error(`That address is a file (${type.split(';')[0]}), not a page.`);
   return response.text();
 }
 
-// No search key is needed: DuckDuckGo's plain page, then Bing's feed.
+// The article itself, without menus, footers and side columns.
+function article(html) {
+  const title = plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || '');
+  const body = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|svg|nav|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ');
+  const longest = (tag) => [...body.matchAll(new RegExp(`<${tag}\\b[\\s\\S]*?</${tag}>`, 'gi'))].map((m) => plain(m[0])).sort((a, b) => b.length - a.length)[0] || '';
+  const main = [longest('article'), longest('main')].find((text) => text.length > 500) || plain(body);
+  return title ? `${title}\n\n${main}` : main;
+}
+
+function duckduckgo(html) {
+  return [...html.matchAll(/class="result__a" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)]
+    .filter(([, href]) => !/y\.js\?|ad_provider/.test(href))
+    .map(([, href, title, snippet]) => {
+      const target = /[?&]uddg=([^&"]+)/.exec(href)?.[1];
+      return { title: plain(title), url: target ? decodeURIComponent(target) : decode(href), snippet: plain(snippet) };
+    });
+}
+
+function bing(xml) {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, item]) => {
+    const tag = (name) => plain(decode(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(item)?.[1] || ''));
+    return { title: tag('title'), url: tag('link'), snippet: tag('description') };
+  });
+}
+
+// No search key is needed. Two engines are asked at once, and the best pages
+// are opened so the answer comes from the articles, not only their snippets.
 async function search(fetcher, query) {
   const q = encodeURIComponent(query);
-  try {
-    const html = await get(fetcher, `https://html.duckduckgo.com/html/?q=${q}`);
-    const hits = [...html.matchAll(/class="result__a" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)].slice(0, 6)
-      .map(([, href, title, snippet]) => {
-        const target = /[?&]uddg=([^&"]+)/.exec(href)?.[1];
-        return `${plain(title)}\n${target ? decodeURIComponent(target) : decode(href)}\n${plain(snippet)}`;
-      });
-    if (hits.length) return hits.join('\n\n');
-  } catch (error) {
-    console.warn('DuckDuckGo search failed', error.message);
+  const engines = await Promise.allSettled([
+    get(fetcher, `https://html.duckduckgo.com/html/?q=${q}`, 10000).then(duckduckgo),
+    get(fetcher, `https://www.bing.com/search?format=rss&q=${q}`, 10000).then(bing)
+  ]);
+  const seen = new Set();
+  const hits = engines.flatMap((e) => (e.status === 'fulfilled' ? e.value.slice(0, 6) : [])).filter((hit) => {
+    const key = hit.url.replace(/^https?:\/\/(www\.)?|\/$/g, '');
+    if (!/^https?:/.test(hit.url) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 8);
+  if (!hits.length) throw new Error('The search returned nothing. Try again shortly.');
+  const pages = await Promise.allSettled(hits.slice(0, 4).map(async (hit) => ({ hit, text: article(await get(fetcher, publicUrl(hit.url), 6000)) })));
+  const read = pages.filter((p) => p.status === 'fulfilled' && p.value.text.length > 400).slice(0, 2).map((p) => p.value);
+  const articles = read.map(({ hit, text }) => `ARTICLE from ${hit.url}\n${text.slice(0, 2200)}`);
+  const list = hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 250)}`);
+  return [...articles, 'RESULTS', ...list].join('\n\n');
+}
+
+// Commands still running, so that Stop can end them and what they started.
+const running = new Set();
+function end(child) {
+  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+  else {
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
   }
-  const xml = await get(fetcher, `https://www.bing.com/search?format=rss&q=${q}`);
-  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(([, item]) => {
-    const tag = (name) => plain(decode(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(item)?.[1] || ''));
-    return `${tag('title')}\n${tag('link')}\n${tag('description')}`;
-  });
-  if (!items.length) throw new Error('The search returned nothing. Try again shortly.');
-  return items.join('\n\n');
 }
 
 function exec(command, args, options = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { windowsHide: true, ...options });
+    // Its own process group on macOS and Linux, so the whole tree can be ended.
+    const { timeout, ...rest } = options;
+    const child = spawn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...rest });
+    running.add(child);
     let output = '';
     const add = (chunk) => { if (output.length < LIMIT * 2) output += chunk; };
     child.stdout?.on('data', add);
     child.stderr?.on('data', add);
-    const timer = setTimeout(() => { child.kill(); add('\n[stopped after 60 seconds]'); }, 60000);
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
-    child.once('exit', (code) => setTimeout(() => { clearTimeout(timer); resolve({ code, output }); }, 100));
+    const limit = options.timeout || 60000;
+    const timer = setTimeout(() => { end(child); add(`\n[stopped after ${limit / 1000} seconds]`); }, limit);
+    child.once('error', (error) => { clearTimeout(timer); running.delete(child); reject(error); });
+    child.once('exit', (code) => setTimeout(() => { clearTimeout(timer); running.delete(child); resolve({ code, output }); }, 100));
   });
 }
+
+const stopAll = () => running.forEach(end);
 
 const shellCommand = (command) => (process.platform === 'win32'
   ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]]
@@ -290,7 +343,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
   }
   function locate(relative = '.') {
     fs.mkdirSync(state.workspace, { recursive: true });
-    const full = real(path.resolve(state.workspace, relative));
+    const full = real(path.resolve(state.workspace, relative.replace(/^~(?=$|[\\/])/, os.homedir())));
     const from = path.relative(real(state.workspace), full);
     return { full, inside: from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from) };
   }
@@ -299,6 +352,8 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     if (!needed || state.mode === 'full') return;
     if (!await ask(details)) throw new Error('The user did not allow this.');
   }
+  // Read only looks anywhere and changes nothing; other modes ask outside the workspace.
+  const look = (inside, details) => allow(!inside && state.mode !== 'read', details);
   function changes() {
     if (state.mode === 'read') throw new Error('Tools are read only. Nothing can be changed.');
   }
@@ -309,7 +364,11 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     for (const [name, config] of Object.entries(parseServers(state.servers))) {
       if (!clients.get(name)?.alive()) clients.set(name, connect(name, config));
       try {
-        for (const tool of await clients.get(name).ready) found.push({ server: name, tool });
+        // A server still starting (a first npx download, say) joins a later message.
+        let timer;
+        const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), 4000); });
+        for (const tool of await Promise.race([clients.get(name).ready, late])) found.push({ server: name, tool });
+        clearTimeout(timer);
       } catch (error) {
         console.warn(error.message);
       }
@@ -329,15 +388,15 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
 
   const run = {
     web_search: ({ query }) => search(fetcher, String(query || '')),
-    web_fetch: async ({ url }) => plain(await get(fetcher, publicUrl(url))),
+    web_fetch: async ({ url }) => article(await get(fetcher, publicUrl(url))),
     async list_files({ path: at }) {
       const { full, inside } = locate(at || '.');
-      await allow(!inside, { title: 'Look outside the workspace', text: full });
+      await look(inside, { title: 'Look outside the workspace', text: full });
       return fs.readdirSync(full, { withFileTypes: true }).map((e) => `${e.name}${e.isDirectory() ? '/' : ''}`).join('\n') || '(empty)';
     },
     async read_file({ path: at }) {
       const { full, inside } = locate(String(at));
-      await allow(!inside, { title: 'Read a file outside the workspace', text: full });
+      await look(inside, { title: 'Read a file outside the workspace', text: full });
       if (fs.statSync(full).size > 2e6) throw new Error('The file is larger than 2 MB.');
       return fs.readFileSync(full, 'utf8');
     },
@@ -425,10 +484,13 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
   // Loosening permissions or adding a server is confirmed outside the page.
   async function set(change = {}) {
     if (MODES.includes(change.mode) && change.mode !== state.mode) {
-      const looser = MODES.indexOf(change.mode) > Math.max(MODES.indexOf(state.mode), MODES.indexOf(DEFAULT_MODE));
-      const text = change.mode === 'full'
-        ? 'Full access: commands, files anywhere and MCP tools run without asking, including ones that delete. Deleted files may not be recoverable, and a web page the model reads could trick it into running something.'
-        : 'Auto: files inside the workspace are written without asking. Commands, apps and MCP tools still ask.';
+      const looser = MODES.indexOf(change.mode) > Math.max(MODES.indexOf(state.mode), MODES.indexOf(DEFAULT_MODE))
+        || (change.mode === 'read' && state.mode !== 'full');
+      const text = {
+        full: 'Full access: commands, files anywhere and MCP tools run without asking, including ones that delete. Deleted files may not be recoverable, and a web page the model reads could trick it into running something.',
+        auto: 'Auto: files inside the workspace are written without asking. Commands, apps and MCP tools still ask.',
+        read: 'Read only: any file on this computer can be read without asking, and nothing is changed. The model can also reach the web, so a page it reads could trick it into sending out what it read.'
+      }[change.mode];
       if (!looser || await ask({ title: 'Allow more without asking?', text })) state.mode = change.mode;
     }
     if (typeof change.servers === 'string' && change.servers !== state.servers) {
@@ -444,7 +506,9 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     return info();
   }
 
-  return { info, set, list, call, close };
+  const cancel = stopAll;
+
+  return { info, set, list, call, close, cancel };
 }
 
-module.exports = { createAgent, wipesDrive, risk, deleteRisk, publicUrl, parseServers, MODES };
+module.exports = { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, parseServers, MODES };

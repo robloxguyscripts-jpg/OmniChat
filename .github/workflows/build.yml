@@ -41,6 +41,14 @@ jobs:
         if: runner.os == 'Linux'
         run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js && xvfb-run -a npx electron --no-sandbox test/agent.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js
 
+      - name: Test downloading and running each language
+        shell: bash
+        env:
+          OMNI_DOWNLOADS: '1'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx electron --no-sandbox test/runner.js; else npx electron test/runner.js; fi
+
       - name: Test key encryption with a keyring (Linux)
         if: runner.os == 'Linux'
         run: |

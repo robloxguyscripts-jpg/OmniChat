@@ -16,10 +16,17 @@ contextBridge.exposeInMainWorld('omni', {
     seal: (text) => ipcRenderer.sendSync('vault:seal', text),
     open: (value) => ipcRenderer.sendSync('vault:open', value)
   },
+  code: {
+    run: (lang, code) => ipcRenderer.invoke('code:run', { lang, code }),
+    download: (lang) => ipcRenderer.invoke('code:download', lang),
+    stop: () => ipcRenderer.invoke('code:stop'),
+    onProgress: (listener) => ipcRenderer.on('code:progress', (_event, text) => listener(text))
+  },
   agent: {
     info: () => ipcRenderer.invoke('agent:info'),
     list: () => ipcRenderer.invoke('agent:list'),
     call: (name, args) => ipcRenderer.invoke('agent:call', name, args),
+    cancel: () => ipcRenderer.invoke('agent:cancel'),
     set: (change) => ipcRenderer.invoke('agent:set', change),
     pickWorkspace: () => ipcRenderer.invoke('agent:workspace')
   },

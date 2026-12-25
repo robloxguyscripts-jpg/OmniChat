@@ -88,7 +88,7 @@ const MODES = [
   ['review', 'Ask first', 'ph-shield-check', 'Searches and reads by itself. Shows every file change, command and app for you to allow.'],
   ['auto', 'Auto', 'ph-lightning', 'Also writes files in the workspace without asking. Commands and apps still ask.'],
   ['full', 'Full access', 'ph-warning', 'Never asks, even to delete. A web page the model reads could trick it into running something.'],
-  ['read', 'Read only', 'ph-eye', 'Web search and reading files. Nothing is changed.'],
+  ['read', 'Read only', 'ph-eye', 'Reads any file on this computer and searches the web. Nothing is changed.'],
   ['off', 'Off', 'ph-prohibit', 'Plain chat without tools.']
 ];
 

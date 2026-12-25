@@ -3,10 +3,22 @@
 // The approval window. Everything shown is set as text, never as markup.
 const $ = (id) => document.getElementById(id);
 
+// Added after the page is up, so a slow connection never holds the window back.
+for (const href of [
+  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap',
+  'https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/style.css',
+  'https://unpkg.com/@phosphor-icons/web@2.1.2/src/fill/style.css'
+]) {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  document.head.appendChild(link);
+}
+
 const ICONS = { low: 'ph-shield-check', medium: 'ph-warning', high: 'ph-warning-octagon', critical: 'ph-skull' };
 
 const KINDS = [
-  [/^Run a command/, 'ph-terminal-window'], [/^(Create|Change) a file/, 'ph-pencil-simple'], [/^Read a file/, 'ph-file-text'],
+  [/^Run a command/, 'ph-terminal-window'], [/^Run this/, 'ph-play'], [/^(Create|Change) a file/, 'ph-pencil-simple'], [/^Read a file/, 'ph-file-text'],
   [/^Look /, 'ph-folder-open'], [/^Open /, 'ph-arrow-square-out'], [/^(Use |Start these)/, 'ph-plugs-connected']
 ];
 

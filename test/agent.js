@@ -98,12 +98,48 @@ app.whenReady().then(async () => {
     check('an MCP delete tool asks, marked high risk', !(await call('calc__delete_all', {})).ok && seen.risk.level === 'high');
     answer = true;
 
+    // Stop ends a command that is still running.
+    fs.writeFileSync(path.join(home, 'wait.js'), 'setTimeout(() => {}, 40000)');
+    await agent.set({ mode: 'full' });
+    const started = Date.now();
+    const waiting = call('run_command', { command: 'node wait.js' });
+    setTimeout(() => agent.cancel(), 2500);
+    await waiting;
+    check('Stop ends a running command', Date.now() - started < 15000 || Date.now() - started);
+
+    await agent.set({ mode: 'read' });
+    fs.writeFileSync(path.join(root, 'elsewhere.txt'), 'outside the workspace');
+    const quiet = asked.length;
+    check('read only reads anywhere without asking', (await call('read_file', { path: path.join(root, 'elsewhere.txt') })).output === 'outside the workspace' && (await call('list_files', { path: root })).ok && asked.length === quiet);
+    answer = false;
+    await agent.set({ mode: 'review' });
+    check('entering read only needs a yes', (await agent.set({ mode: 'read' })).mode === 'review');
+    answer = true;
     await agent.set({ mode: 'read' });
     check('read only changes nothing', !(await call('write_file', { path: 'r.txt', content: 'x' })).ok && !(await call('run_command', { command: 'echo hi' })).ok && (await agent.list()).length === 4);
     await agent.set({ mode: 'off' });
     check('off means no tools', (await agent.list()).length === 0 && !(await call('read_file', { path: 'hello.txt' })).ok);
     check('local addresses cannot be fetched', ['http://localhost:47615', 'http://127.0.0.1', 'http://192.168.1.1', 'file:///etc/passwd', 'http://[::1]/'].every((url) => { try { publicUrl(url); return false; } catch { return true; } }));
     agent.close();
+
+    // Search and reading, against a stand-in for the web.
+    const page = (body, status = 200) => ({ ok: status < 400, status, url: '', headers: { get: () => 'text/html' }, text: async () => body });
+    const agents = [];
+    const story = `<html><title>Big news</title><nav>Menu Menu</nav><article><h1>Big news</h1><p>${'The important fact. '.repeat(40)}</p></article><footer>Footer junk</footer></html>`;
+    const web = createAgent({
+      file: path.join(root, 'web.json'), home, backups: root, ask: async () => true,
+      fetcher: async (url, options) => {
+        agents.push(options.headers['User-Agent']);
+        if (url.includes('duckduckgo')) return page('<a class="result__a" href="https://blocked.example/a">Blocked</a><a class="result__snippet">s1</a><a class="result__a" href="https://news.example/story">Story</a><a class="result__snippet">s2</a>');
+        if (url.includes('bing.com')) return page('<item><title>Story again</title><link>https://news.example/story</link><description>d</description></item>');
+        return url.includes('blocked') ? page('no', 403) : page(story);
+      }
+    });
+    const result = (await web.call('web_search', { query: 'x' })).output;
+    check('search reads the article and lists each result once', result.startsWith('ARTICLE from https://news.example/story') && result.includes('The important fact') && result.split('https://news.example/story').length === 3 || result.slice(0, 300));
+    check('menus and footers are left out', !/Menu Menu|Footer junk/.test((await web.call('web_fetch', { url: 'https://news.example/story' })).output));
+    check('a refusing site is explained', /refuses automated readers \(HTTP 403\)/.test((await web.call('web_fetch', { url: 'https://blocked.example/a' })).output));
+    check('pages are asked for as a browser', agents.every((a) => /Mozilla.*Chrome/.test(a) && !/Electron|OmniChat/.test(a)) || agents[0]);
 
     // Live web search; the network, not the app, decides this one on a bad day.
     const online = createAgent({ file: path.join(root, 'net.json'), home, backups: root, fetcher: (url, options) => net.fetch(url, options), ask: async () => true });

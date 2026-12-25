@@ -1,0 +1,177 @@
+'use strict';
+
+// Runs Python, C, C++ and Java from the Canvas. The tools already on the computer
+// are used. A missing one can be downloaded from its own publisher into the app's
+// data folder, and is kept only if its SHA-256 matches.
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { exec } = require('./agent');
+
+const WIN = process.platform === 'win32';
+const MAC = process.platform === 'darwin';
+const ARM = process.arch === 'arm64';
+const EXE = WIN ? '.exe' : '';
+
+const LANGUAGES = { python: 'python', py: 'python', c: 'c', cpp: 'cpp', 'c++': 'cpp', cc: 'cpp', cxx: 'cpp', java: 'java' };
+const NEEDS = { python: 'python', c: 'zig', cpp: 'zig', java: 'jdk' };
+const TOOLS = {
+  python: { label: 'Python', size: 'about 30 MB' },
+  zig: { label: 'the C and C++ compiler (Zig)', size: 'about 90 MB' },
+  jdk: { label: 'Java (Temurin 21)', size: 'about 200 MB' }
+};
+
+// Where each download is listed, with the SHA-256 its publisher gives.
+async function source(tool, fetcher) {
+  const json = async (url) => {
+    const response = await fetcher(url, { signal: AbortSignal.timeout(30000), headers: { 'User-Agent': 'OmniChat', Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Could not list the download (HTTP ${response.status}). Try again later.`);
+    return response.json();
+  };
+  if (tool === 'zig') {
+    const index = await json('https://ziglang.org/download/index.json');
+    const version = Object.keys(index).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+    const build = index[version]?.[`${ARM ? 'aarch64' : 'x86_64'}-${WIN ? 'windows' : MAC ? 'macos' : 'linux'}`];
+    if (!build) throw new Error('There is no compiler download for this computer.');
+    return { url: build.tarball, sha: build.shasum };
+  }
+  const triple = `${ARM ? 'aarch64' : 'x86_64'}-${WIN ? 'pc-windows-msvc' : MAC ? 'apple-darwin' : 'unknown-linux-gnu'}`;
+  const [repo, name] = tool === 'python'
+    ? ['astral-sh/python-build-standalone', new RegExp(`^cpython-3\\.13\\.\\d+\\+\\d+-${triple}-install_only_stripped\\.tar\\.gz$`)]
+    : ['adoptium/temurin21-binaries', new RegExp(`^OpenJDK21U-jdk_${ARM ? 'aarch64' : 'x64'}_${WIN ? 'windows' : MAC ? 'mac' : 'linux'}_hotspot_[\\d._]+\\.(zip|tar\\.gz)$`)];
+  const release = await json(`https://api.github.com/repos/${repo}/releases/latest`);
+  const asset = release.assets.find((a) => name.test(a.name));
+  if (!asset?.digest?.startsWith('sha256:')) throw new Error('There is no verified download for this computer.');
+  return { url: asset.browser_download_url, sha: asset.digest.slice(7) };
+}
+
+function createRunner({ dir, fetcher, system = true }) {
+  const works = (command, args) => exec(command, args, { timeout: 20000 }).then((r) => (r.code === 0 ? r : null), () => null);
+
+  // What is already installed. macOS has placeholder programs that only open an
+  // install prompt, so it is asked first whether the real tools are there.
+  async function installed(lang) {
+    if (!system) return null;
+    if (lang === 'python') {
+      for (const [command, ...args] of WIN ? [['py', '-3'], ['python'], ['python3']] : [['python3'], ['python']]) {
+        if (/Python 3/.test((await works(command, [...args, '--version']))?.output || '')) return { command, args };
+      }
+      return null;
+    }
+    if (lang === 'java') {
+      if (MAC && !(await works('/usr/libexec/java_home', []))) return null;
+      const found = await works('javac', ['-version']);
+      return Number(/javac (\d+)/.exec(found?.output || '')?.[1]) >= 11 ? { command: 'java', args: [] } : null;
+    }
+    if (!MAC || await works('xcode-select', ['-p'])) {
+      for (const command of lang === 'cpp' ? ['g++', 'clang++'] : ['gcc', 'clang']) {
+        if (await works(command, ['--version'])) return { command, args: [] };
+      }
+    }
+    return (await works('zig', ['version'])) ? { command: 'zig', args: [lang === 'cpp' ? 'c++' : 'cc'] } : null;
+  }
+
+  function downloaded(lang) {
+    const root = path.join(dir, NEEDS[lang]);
+    const command = {
+      python: path.join(root, WIN ? 'python.exe' : 'bin/python3'),
+      zig: path.join(root, `zig${EXE}`),
+      jdk: path.join(root, MAC ? 'Contents/Home/bin/java' : `bin/java${EXE}`)
+    }[NEEDS[lang]];
+    if (!fs.existsSync(command)) return null;
+    return { command, args: NEEDS[lang] === 'zig' ? [lang === 'cpp' ? 'c++' : 'cc'] : [] };
+  }
+
+  const find = async (lang) => (await installed(lang)) || downloaded(lang);
+
+  async function status(language) {
+    const lang = LANGUAGES[String(language).toLowerCase()];
+    if (!lang) return { supported: false };
+    return (await find(lang)) ? { supported: true } : { supported: true, missing: true, ...TOOLS[NEEDS[lang]] };
+  }
+
+  const downloading = new Map();
+  async function fetchTool(tool, progress) {
+    const { url, sha } = await source(tool, fetcher);
+    fs.mkdirSync(dir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(dir, `.${tool}-`));
+    try {
+      const archive = path.join(staging, url.split('/').pop());
+      const response = await fetcher(url, { headers: { 'User-Agent': 'OmniChat' } });
+      if (!response.ok) throw new Error(`The download failed (HTTP ${response.status}).`);
+      const total = Number(response.headers.get('content-length')) || 0;
+      const hash = crypto.createHash('sha256');
+      const file = fs.openSync(archive, 'w');
+      let done = 0;
+      let shown = -1;
+      try {
+        const reader = response.body.getReader();
+        for (let part = await reader.read(); !part.done; part = await reader.read()) {
+          hash.update(part.value);
+          fs.writeSync(file, part.value);
+          done += part.value.length;
+          const percent = total ? Math.floor((done / total) * 100) : Math.floor(done / 1048576);
+          if (percent !== shown) progress((shown = percent), total ? '%' : ' MB');
+        }
+      } finally {
+        fs.closeSync(file);
+      }
+      if (hash.digest('hex') !== sha.toLowerCase()) throw new Error('The download did not match its SHA-256, so it was thrown away.');
+      progress(100, '%, unpacking');
+      // Windows' own tar, which also opens zip files; another tar may come first on PATH.
+      const tar = WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+      const out = path.join(staging, 'out');
+      fs.mkdirSync(out);
+      const unpacked = await exec(tar, ['-xf', archive, '-C', out], { timeout: 600000 });
+      if (unpacked.code !== 0) throw new Error(`Unpacking failed: ${unpacked.output.slice(-200)}`);
+      const [top] = fs.readdirSync(out);
+      fs.rmSync(path.join(dir, tool), { recursive: true, force: true });
+      fs.renameSync(path.join(out, top), path.join(dir, tool));
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    }
+  }
+
+  function download(language, progress = () => {}) {
+    const lang = LANGUAGES[String(language).toLowerCase()];
+    if (!lang) return Promise.reject(new Error('That language cannot be run.'));
+    const tool = NEEDS[lang];
+    if (!downloading.has(tool)) downloading.set(tool, fetchTool(tool, progress).finally(() => downloading.delete(tool)));
+    return downloading.get(tool);
+  }
+
+  async function run(language, code) {
+    const lang = LANGUAGES[String(language).toLowerCase()];
+    const found = lang && await find(lang);
+    if (!found) return { ok: false, output: 'The tool for this language is not installed.' };
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-run-'));
+    const options = { cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] };
+    try {
+      const name = { python: 'main.py', c: 'main.c', cpp: 'main.cpp', java: 'Main.java' }[lang];
+      fs.writeFileSync(path.join(work, name), code);
+      let result;
+      if (lang === 'c' || lang === 'cpp') {
+        const program = path.join(work, `program${EXE}`);
+        const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : [])];
+        // The first Zig build also builds its libraries, which takes a while.
+        const built = await exec(found.command, [...found.args, ...flags], { ...options, timeout: 300000 });
+        if (built.code !== 0) return { ok: false, output: built.output || 'It did not compile.' };
+        result = await exec(program, [], { ...options, timeout: 30000 });
+      } else {
+        result = await exec(found.command, [...found.args, ...(lang === 'python' ? ['-u'] : []), name], { ...options, timeout: 30000 });
+      }
+      const ended = result.code === 0 ? '' : `\n[exit code ${result.code}]`;
+      return { ok: result.code === 0, output: `${result.output}${ended}`.trim() || '(no output)' };
+    } catch (error) {
+      return { ok: false, output: error.message };
+    } finally {
+      try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still in use */ }
+    }
+  }
+
+  return { status, download, run };
+}
+
+module.exports = { createRunner, LANGUAGES };

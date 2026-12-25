@@ -20,7 +20,7 @@ app.on('browser-window-created', (_e, win) => {
   if (main) {
     wc.once('did-finish-load', async () => {
       await wait(1200);
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || approve === null) return;
       approvals.push(await wc.executeJavaScript('document.body.innerText'));
       if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, 'approval.png'), (await wc.capturePage()).toPNG());
       wc.executeJavaScript(`document.getElementById('${approve ? 'allow' : 'deny'}').click()`);
@@ -156,6 +156,41 @@ async function run(win) {
   await wait(3500);
   check('risk badge on a delete', /High risk/.test(approvals.at(-1)) && /Deletes 1 file/.test(approvals.at(-1)) && /old\.txt\s*7 B/.test(approvals.at(-1)) || approvals.at(-1));
   check('the file is still there', fs.existsSync(path.join(T, 'OmniChat Workspace', 'old.txt')));
+  check('typing does not redraw the Send button', await js(`const i=$('#input'),b=$('#sendBtn');i.value='a';i.dispatchEvent(new Event('input',{bubbles:true}));const icon=b.firstElementChild;i.value='ab';i.dispatchEvent(new Event('input',{bubbles:true}));const same=b.firstElementChild===icon;i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));return same`));
+  // Run on a code block opens the Canvas, asks, and shows what the program printed.
+  approve = true;
+  await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\nprint("ran", 6*7)\\n\`\`\`'}})();`);
+  await send('python please');
+  await wait(1500);
+  await js(`$$('[data-action="run"]').at(-1).click();`);
+  const outcome = () => js(`return $('#canvasStage .run-out')?.textContent||''`);
+  for (let i = 0; i < 30 && !/ran 42|not installed/.test(await outcome()); i += 1) await wait(1000);
+  check('Run shows the output, or offers the download', /ran 42|not installed/.test(await outcome()) || await outcome());
+  check('running code asked first', /Run this code/.test(approvals.at(-1)) && /Medium risk/.test(approvals.at(-1)) || approvals.at(-1));
+  await shot('run');
+  await js(`$('#canvasClose').click();await wait(400);`);
+  approve = false;
+
+  // Calls written as fenced JSON run too, and plain JSON answers do not.
+  await js(`window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Listed.':'Looking.\\n\\n\`\`\`json\\n{"name":"list_files","parameters":{}}\\n\`\`\`';return (async function*(){yield{text:reply}})()};`);
+  await send('list them');
+  await wait(2000);
+  check('a fenced call runs and is not shown', await js(`const m=$$('.message.assistant').at(-1);return !!m.querySelector('.tool-step .ph-check') && m.innerText.includes('Listed.') && !m.innerText.includes('list_files') || m.innerText`));
+  await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'Example:\\n\`\`\`json\\n{"name":"my-package","arguments":{}}\\n\`\`\`'}})();`);
+  await send('show an example');
+  await wait(1500);
+  check('ordinary JSON is left alone', await js(`const m=$$('.message.assistant').at(-1);return !m.querySelector('.tool-step') && m.innerText.includes('my-package') || m.innerText`));
+
+  // Stop works while the Allow window is waiting, and closes it.
+  approve = null;
+  await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'<tool_call>{"name":"write_file","arguments":{"path":"stopped.txt","content":"x"}}</tool_call>'}})();`);
+  await send('write then stop');
+  await wait(1500);
+  const asking = () => BrowserWindow.getAllWindows().find((w) => w !== main);
+  check('the Allow window has its own taskbar entry', !!asking() && !asking().getParentWindow() && asking().isAlwaysOnTop() && main.isEnabled());
+  await js(`$('#sendBtn').click();await wait(1500);`);
+  check('Stop closes the question and ends the reply', !asking() && !fs.existsSync(path.join(T, 'OmniChat Workspace', 'stopped.txt')) && await js(`return !$('#sendBtn').classList.contains('stop') && $$('.message.assistant').at(-1).innerText.includes('Stopped')`) === true);
+  approve = false;
   await js(`$('#agentBtn').click();await wait(700);`);
   check('tools tab lists modes', await js(`return $$('#toolBody [data-mode]').length===5 || $('#toolBody').innerText`));
   await shot('tools-tab');

@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { availableTools, toolPrompt, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, MAX_STEPS } from './tools.js';
+import { availableTools, unlessStopped, toolPrompt, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts } from './providers.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
@@ -482,7 +482,8 @@ function updateSendButton() {
   const busy = streams.size > 0;
   button.classList.toggle('stop', busy);
   button.title = busy ? 'Stop (Esc)' : 'Send';
-  button.innerHTML = `<i class="ph-fill ${busy ? 'ph-stop-circle' : 'ph-arrow-circle-up'}"></i>`;
+  const icon = busy ? 'ph-stop-circle' : 'ph-arrow-circle-up';
+  if (!button.querySelector(`.${icon}`)) button.innerHTML = `<i class="ph-fill ${icon}"></i>`;
   const text = $('#input').value;
   button.disabled = !busy && !text.trim() && !attachments.length;
   $('#counter').textContent = text ? `${text.length.toLocaleString()} chars · ~${Math.ceil(text.length / 4).toLocaleString()} tokens` : '';
@@ -545,7 +546,7 @@ async function run(chat, reply, entry) {
   try {
     const messages = historyFor(chat, reply, entry);
     // Arena only compares answers, so neither side gets to act.
-    const tools = reply.arena ? [] : await availableTools();
+    const tools = reply.arena ? [] : await unlessStopped(availableTools(), signal);
     if (tools.length) {
       if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
       messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
@@ -568,8 +569,10 @@ async function run(chat, reply, entry) {
           if (!frame) frame = requestAnimationFrame(reveal);
         }
       });
-      const call = tools.length && !signal.aborted ? parseCall(raw) : null;
+      const call = tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null;
       if (!call) break;
+      // The call itself is shown as a step, not as part of the answer.
+      reply.content = call.before ? before + call.before : before.trimEnd();
       if (step >= MAX_STEPS) {
         reply.error = `Stopped after ${MAX_STEPS} tool steps. Ask it to continue.`;
         break;
@@ -579,7 +582,10 @@ async function run(chat, reply, entry) {
       refreshFull(reply);
       const result = call.broken
         ? { ok: false, output: 'The tool call was not valid JSON. Send it again.' }
-        : await window.omni.agent.call(call.name, call.args);
+        : await unlessStopped(window.omni.agent.call(call.name, call.args), signal).catch((error) => {
+          Object.assign(done, { ok: false, output: 'Stopped' });
+          throw error;
+        });
       Object.assign(done, { ok: result.ok, output: result.output.slice(0, 600) });
       persist();
       refreshFull(reply);
@@ -1283,6 +1289,9 @@ $('#thread').addEventListener('click', (event) => {
     openCanvas(block.querySelector('code').textContent, block.dataset.lang);
   } else if (action === 'fork') {
     fork(id);
+  } else if (action === 'run') {
+    const block = button.closest('.code-block');
+    openCanvas(block.querySelector('code').textContent, block.dataset.lang, true);
   } else if (action === 'preview') {
     togglePreview(button);
   } else if (action === 'regenerate') {

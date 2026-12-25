@@ -31,10 +31,13 @@ marked.use({
       const canvas = canvasKind(language) || previewable
         ? '<button class="act" type="button" data-action="canvas"><i class="ph ph-frame-corners"></i><span>Open in Canvas</span></button>'
         : '';
+      const runnable = canvasKind(language) === 'run'
+        ? '<button class="act" type="button" data-action="run"><i class="ph ph-play"></i><span>Run</span></button>'
+        : '';
       return `<div class="code-block" data-lang="${escapeHtml(language || (previewable ? 'html' : ''))}">
         <div class="code-head">
           <span class="lang">${escapeHtml(language || 'text')}</span>
-          <span class="spacer"></span>${canvas}${preview}${copyButton()}
+          <span class="spacer"></span>${canvas}${runnable}${preview}${copyButton()}
         </div>
         <pre><code class="hljs">${body}</code></pre>
       </div>`;

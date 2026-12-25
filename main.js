@@ -6,7 +6,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const updater = require('./updater');
 const shortcuts = require('./shortcuts');
-const { createAgent } = require('./agent');
+const { createAgent, stopAll } = require('./agent');
+const { createRunner } = require('./runner');
+const { createHash } = require('node:crypto');
 const vault = require('./vault');
 const path = require('node:path');
 
@@ -332,6 +334,9 @@ for (const [channel, action] of [['vault:seal', vault.seal], ['vault:open', vaul
 
 // Questions are asked one at a time, in a window the page cannot reach.
 let asking = Promise.resolve();
+let askWindow = null;
+// Bumped by Stop, so questions still waiting their turn are dropped.
+let stops = 0;
 // Values come from the page, so only plain colours and numbers are accepted.
 async function appTheme() {
   try {
@@ -345,21 +350,26 @@ async function appTheme() {
 }
 
 function askUser(details) {
+  const asked = stops;
   const next = asking.then(() => appTheme()).then((theme) => new Promise((resolve) => {
-    if (!mainWindow) return resolve(false);
+    if (!mainWindow || asked !== stops) return resolve(false);
     const win = new BrowserWindow({
-      parent: mainWindow, modal: !isMac, width: 640, height: 460, title: 'OmniChat approval', icon: ICON,
+      alwaysOnTop: true, width: 640, height: 460, title: 'OmniChat approval', icon: ICON,
       backgroundColor: '#090A0D', autoHideMenuBar: true, frame: false, minimizable: false, maximizable: false, show: false,
       webPreferences: { preload: path.join(__dirname, 'approve-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
     let allowed = false;
+    askWindow = win;
     win.webContents.ipc.handle('approval:details', () => ({ ...details, theme }));
     win.webContents.ipc.on('approval:answer', (_event, answer) => {
       allowed = answer === true;
       win.close();
     });
-    win.once('ready-to-show', () => { showWindow(); win.show(); });
-    win.once('closed', () => resolve(allowed));
+    win.once('ready-to-show', () => { win.show(); win.flashFrame(true); });
+    win.once('closed', () => {
+      askWindow = null;
+      resolve(allowed);
+    });
     win.loadFile(path.join(__dirname, 'approve.html'));
   }));
   asking = next.catch(() => {});
@@ -382,6 +392,40 @@ function getAgent() {
 handleWindowControl('agent:info', () => getAgent().info());
 handleWindowControl('agent:list', () => getAgent().list());
 handleWindowControl('agent:call', (_win, name, args) => getAgent().call(String(name), args));
+// Running code from the Canvas. The page cannot run anything by itself: unless
+// tools are on Full access, each new piece of code is shown for a yes first.
+let runner = null;
+const getRunner = () => (runner ||= createRunner({ dir: path.join(app.getPath('userData'), 'toolchains'), fetcher: (url, options) => net.fetch(url, options) }));
+const allowedCode = new Set();
+handleWindowControl('code:run', async (_win, request) => {
+  const lang = String(request?.lang);
+  const code = String(request?.code);
+  const state = await getRunner().status(lang);
+  if (!state.supported) return { ok: false, output: 'This language cannot be run here.' };
+  if (state.missing) return state;
+  const key = createHash('sha256').update(`${lang}\n${code}`).digest('hex');
+  if ((await getAgent().info()).mode !== 'full' && !allowedCode.has(key)) {
+    if (!await askUser({ title: 'Run this code', text: code.slice(0, 20000), risk: { level: 'medium', reason: 'Runs on your computer, not in a sandbox' } })) return { ok: false, output: 'Not run.' };
+    allowedCode.add(key);
+  }
+  return getRunner().run(lang, code);
+});
+handleWindowControl('code:download', async (_win, lang) => {
+  try {
+    await getRunner().download(String(lang), (value, unit) => mainWindow?.webContents.send('code:progress', `${value}${unit}`));
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, output: error.message };
+  }
+});
+handleWindowControl('code:stop', () => stopAll());
+
+// Stop: the open question is answered no and running commands are ended.
+handleWindowControl('agent:cancel', () => {
+  stops += 1;
+  askWindow?.close();
+  agent?.cancel();
+});
 handleWindowControl('agent:set', async (_win, change) => {
   try {
     return await getAgent().set({ mode: change?.mode, servers: change?.servers });

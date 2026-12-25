@@ -43,9 +43,10 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 
 ### Tools (MCP)
 - **Works with every model,** including the free Puter ones: web search and page reading, files in a workspace folder (`Documents/OmniChat Workspace` unless you pick another), commands, opening apps
-- **Searches by itself** when a question needs current information
+- **Searches by itself** when a question needs current information, reads the top articles and answers with their links
+- **Summarizes articles:** send a link to get the key points
 - **Add MCP servers** in the usual `mcpServers` format (stdio servers)
-- **Permissions:** Ask first (default), Auto, Full access, Read only or Off. Each file change is shown as a diff before you allow it
+- **Permissions:** Ask first (default), Auto, Full access, Read only (reads any file on the computer, changes nothing) or Off. Each file change is shown as a diff before you allow it
 - Each command request carries a risk badge. For deletes, OmniChat lists the files that would go, with counts and sizes, and grades it **medium** (rebuildable, like `node_modules` or logs), **high** or **critical** (outside the workspace, the whole workspace, git history or over 100 files). It is a guide, so still read what you allow
 - Deleting is allowed in every mode except Read only. In **Full access** it happens without asking, and deleted files may not be recoverable. Formatting or wiping a drive is always refused
 
@@ -56,6 +57,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 ### Live Canvas
 - Preview and edit HTML, CSS, JavaScript, SVG and Markdown beside the chat
 - Desktop and mobile viewports, reload, copy and a resizable panel
+- **Run Python, C, C++ and Java:** press **Run** on a code block. Installed tools are used; a missing one is offered as a one-time download (Python about 30 MB, Zig for C and C++ about 90 MB, Java about 200 MB), checked against its SHA-256. The code runs on your computer, not in a sandbox, so each new piece asks first unless tools are on Full access. Programs that wait for typed input are not supported
 - The window, sidebar and Canvas size themselves to your screen
 - Run HTML straight inside a code block with **Preview**
 
@@ -177,6 +179,7 @@ OmniChat/
   shortcuts.js       desktop and menu shortcuts
   agent.js           model tools, permissions and MCP
   vault.js           API key encryption
+  runner.js          runs Python, C, C++ and Java
   approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
   src/
