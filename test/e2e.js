@@ -193,7 +193,10 @@ async function run(win) {
   const openPath = shell.openPath;
   let opened = '';
   shell.openPath = async (file) => { opened = file; return ''; };
-  await js(`$$('[data-action="run"]').at(-1).click();await wait(4000);`);
+  await js(`$$('[data-action="run"]').at(-1).click();`);
+  // The first run may still be unpacking Python, which is slow on a build machine.
+  for (let i = 0; !opened && i < 120; i += 1) await wait(500);
+  await wait(500);
   if (process.platform === 'win32' && fs.existsSync(opened)) check('the script names the program by its full path', /^"[A-Za-z]:\\[^"]+\.exe"/m.test(fs.readFileSync(opened, 'utf8')) || fs.readFileSync(opened, 'utf8'));
   check('Run opens a window with no question first', (process.platform === 'linux' || (fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('main.py'))) && await js(`return !$('#runOverlay')`) === true || opened);
   shell.openPath = openPath;
