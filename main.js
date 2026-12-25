@@ -1,10 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net, systemPreferences, screen } = require('electron');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const updater = require('./updater');
+const shortcuts = require('./shortcuts');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -91,7 +92,11 @@ let quitting = false;
 let keepInTray = false;
 const isMac = process.platform === 'darwin';
 const isLinux = process.platform === 'linux';
-const HOTKEY = 'CommandOrControl+Shift+Space';
+// Win+Space cannot be taken from Windows, so it uses Alt+Space there. macOS and
+// Linux desktops may keep Cmd/Super+Space for themselves without saying so, so
+// the older combination stays registered beside it.
+const HOTKEY = isMac ? 'Command+Space' : isLinux ? 'Super+Space' : 'Alt+Space';
+const BACKUP_HOTKEY = 'CommandOrControl+Shift+Space';
 
 function showWindow() {
   if (!mainWindow) return;
@@ -199,11 +204,13 @@ function saveLogin() {
 }
 
 function createWindow() {
+  // Small or heavily scaled screens have less room than the usual window size.
+  const room = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1240,
-    height: 820,
-    minWidth: 880,
-    minHeight: 620,
+    width: Math.min(1240, room.width),
+    height: Math.min(820, room.height),
+    minWidth: Math.min(880, room.width),
+    minHeight: Math.min(620, room.height),
     // macOS keeps its own traffic lights; elsewhere the page draws the buttons.
     ...(isMac ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 15 } } : { frame: false }),
     backgroundColor: '#090A0D',
@@ -339,7 +346,13 @@ ipcMain.handle('app:configure', (event, options) => {
   // Many Linux desktops show no tray, which would leave a hidden window unreachable.
   keepInTray = !isLinux && options?.keepInTray === true;
   globalShortcut.unregisterAll();
-  const hotkeyOk = options?.hotkey === true && globalShortcut.register(HOTKEY, toggleWindow);
+  let hotkeyOk = false;
+  if (options?.hotkey === true) {
+    hotkeyOk = globalShortcut.register(HOTKEY, toggleWindow);
+    if (!hotkeyOk || process.platform !== 'win32') {
+      hotkeyOk = globalShortcut.register(BACKUP_HOTKEY, toggleWindow) || hotkeyOk;
+    }
+  }
   return { hotkeyOk };
 });
 
@@ -362,6 +375,17 @@ if (!app.requestSingleInstanceLock()) {
     }
     restrictPermissions();
     createWindow();
+    // Every start repoints the shortcuts, so they follow updates and a newer
+    // copy that was downloaded by hand.
+    try {
+      shortcuts.sync({
+        packaged: app.isPackaged, platform: process.platform, execPath: process.execPath, env: process.env,
+        desktop: app.getPath('desktop'), home: app.getPath('home'), appData: app.getPath('appData'),
+        userData: app.getPath('userData'), icon: path.join(__dirname, 'assets/icon.png'), shell
+      });
+    } catch (error) {
+      console.warn('No shortcut', error.message);
+    }
     try {
       createTray();
     } catch (error) {

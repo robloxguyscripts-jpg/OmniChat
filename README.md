@@ -25,7 +25,7 @@ None of these are signed by a paid developer certificate.
 
 - **Windows:** if SmartScreen blocks it, choose **More info**, then **Run anyway**.
 - **macOS:** drag OmniChat to Applications and open it once. When macOS blocks it, go to **System Settings, Privacy & Security** and choose **Open Anyway**. If it says the app is damaged, run `xattr -cr /Applications/OmniChat.app`. Intel Macs are not supported.
-- **Linux:** make the AppImage executable with `chmod +x OmniChat-linux-x86_64.AppImage`, then run it. On Wayland the global shortcut may not work.
+- **Linux:** make the AppImage executable with `chmod +x OmniChat-linux-x86_64.AppImage`, then run it. On Wayland the global hotkey may not work.
 
 The builds are made and launch-tested by [GitHub Actions](.github/workflows/build.yml).
 
@@ -48,6 +48,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 ### Live Canvas
 - Preview and edit HTML, CSS, JavaScript, SVG and Markdown beside the chat
 - Desktop and mobile viewports, reload, copy and a resizable panel
+- The window, sidebar and Canvas size themselves to your screen
 - Run HTML straight inside a code block with **Preview**
 
 ### Files, folders and voice
@@ -76,7 +77,9 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 
 ### Desktop app
 - Windows, macOS (Apple silicon) and Linux
-- `Ctrl+Shift+Space` opens OmniChat from anywhere (on macOS, use `Cmd` wherever this page says `Ctrl`)
+- **Global hotkey:** `Alt+Space` on Windows, `Cmd+Space` on macOS and `Super+Space` on Linux opens OmniChat from anywhere. Where the system keeps that combination for itself (Spotlight on macOS, for example), use `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS)
+- **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux
+- On macOS, use `Cmd` wherever this page says `Ctrl`
 - Keep running in the tray (Windows and macOS), or pin the window on top
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
 - **One-click updates:** the **Update** button downloads the new release from GitHub, checks its SHA-256 and restarts into it on Windows, macOS and Linux. The `.deb` install asks for your password. A copy that cannot replace itself, such as one run from the disk image, opens the releases page instead
@@ -142,7 +145,7 @@ If a reply is slow, a counter shows how long OmniChat has been waiting; press **
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Shift+Space` | Show or minimize OmniChat from anywhere |
+| `Alt+Space` (`Cmd+Space`, `Super+Space`) | Show or minimize OmniChat from anywhere |
 | `/` | Prompt library |
 | `Ctrl+K` | Command and model palette |
 | `Ctrl+N` | New chat |
@@ -163,6 +166,7 @@ OmniChat/
   main.js            window, loopback server, popups, permissions
   preload.js         window controls over IPC
   updater.js         self-update for all platforms
+  shortcuts.js       desktop and menu shortcuts
   index.html         markup and Content Security Policy
   src/
     app.js           UI state, chats, streaming, events

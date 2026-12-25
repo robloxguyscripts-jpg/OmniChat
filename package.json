@@ -1,7 +1,7 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "1.1.1",
+  "version": "1.11.1",
   "description": "OmniChat, a hybrid AI chat client for Windows, macOS and Linux",
   "author": "OmniChat contributors",
   "license": "MIT",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable",
-    "test": "electron test/e2e.js && electron test/providers.js"
+    "test": "electron test/e2e.js && electron test/providers.js && electron test/shortcuts.js"
   },
   "build": {
     "appId": "app.omnichat.desktop",
@@ -19,6 +19,7 @@
       "main.js",
       "preload.js",
       "updater.js",
+      "shortcuts.js",
       "index.html",
       "src/**/*",
       "assets/icon.png",

@@ -69,7 +69,7 @@ export function openCanvas(code, language) {
 export function initCanvas(prefs, savePrefs, copyText) {
   const panel = $('#canvas');
   const setWidth = (width) => {
-    prefs.canvasWidth = Math.round(Math.max(340, Math.min(width, window.innerWidth - 420)));
+    prefs.canvasWidth = Math.round(Math.max(340, width));
     document.documentElement.style.setProperty('--canvas-w', `${prefs.canvasWidth}px`);
   };
   setWidth(prefs.canvasWidth);
@@ -81,7 +81,7 @@ export function initCanvas(prefs, savePrefs, copyText) {
     panel.classList.add('resizing');
   });
   handle.addEventListener('pointermove', (event) => {
-    if (handle.hasPointerCapture(event.pointerId)) setWidth(window.innerWidth - event.clientX);
+    if (handle.hasPointerCapture(event.pointerId)) setWidth(Math.min(window.innerWidth - event.clientX, window.innerWidth - 80));
   });
   handle.addEventListener('lostpointercapture', () => {
     panel.classList.remove('resizing');

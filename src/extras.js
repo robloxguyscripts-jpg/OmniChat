@@ -58,7 +58,7 @@ function renderTool() {
       : '<div class="list-empty">No votes yet. Turn on Arena, ask something, then press "Prefer this" under the better answer.</div>';
   } else {
     body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
-        <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${window.omni?.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+Space</label>
+        <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${{ darwin: 'Cmd', linux: 'Super' }[window.omni?.platform] || 'Alt'}+Space</label>
         <label class="check" ${window.omni?.platform === 'linux' ? 'hidden' : ''}><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
         <span id="hotkeyNote"></span></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>

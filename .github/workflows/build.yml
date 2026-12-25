@@ -33,13 +33,13 @@ jobs:
       - name: Test packaged files (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/providers.js
+        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/providers.js && npx electron test/shortcuts.js
       - name: Test packaged files (macOS)
         if: runner.os == 'macOS'
-        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/providers.js
+        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/providers.js && npx electron test/shortcuts.js
       - name: Test packaged files (Linux)
         if: runner.os == 'Linux'
-        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js
+        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js
 
       - name: Launch the built app (Windows)
         if: runner.os == 'Windows'

@@ -17,7 +17,7 @@
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --sans: 'Inter', 'Segoe UI Variable', 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
-  --side-w: 264px;
+  --side-w: clamp(210px, 21vw, 300px);
   color-scheme: dark;
 }
 
@@ -394,12 +394,12 @@ body.arena .thread, body.arena .composer-wrap { max-width: 1180px; }
 /* Live Canvas */
 .layout { position: relative; }
 .canvas { position: relative; flex: none; width: 0; overflow: hidden; background: var(--side); transition: width calc(0.45s * var(--t)) var(--spring); }
-.canvas.open { width: var(--canvas-w); border-left: 1px solid var(--line); }
+.canvas.open { width: var(--canvas-fit); border-left: 1px solid var(--line); }
 .canvas.resizing { transition: none; }
 .canvas.resizing iframe { pointer-events: none; }
 .canvas-resize { position: absolute; inset: 0 auto 0 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
 .canvas-resize:hover, .canvas.resizing .canvas-resize { background: rgba(var(--accent-rgb), 0.45); }
-.canvas-inner { width: var(--canvas-w); height: 100%; display: flex; flex-direction: column; }
+.canvas-inner { width: var(--canvas-fit); height: 100%; display: flex; flex-direction: column; }
 .canvas-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--line); }
 .canvas-head .copy-label { display: none; }
 .canvas-stage { flex: 1; min-height: 0; display: flex; justify-content: center; }
@@ -611,3 +611,9 @@ body[data-platform="darwin"] :is(#minBtn, #maxBtn, #closeBtn) { display: none; }
 #settingsForm { height: 560px; }
 .pick { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
 .pick select { height: 32px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--canvas); color: var(--text); font-size: 12px; }
+
+/* Panels follow the window size */
+.canvas { --canvas-fit: max(340px, min(var(--canvas-w), 100vw - var(--side-w) - 380px)); }
+@media (max-width: 1100px) { .canvas { --canvas-fit: min(var(--canvas-w), 100vw - 80px); } }
+.drawer { max-width: 100%; }
+@media (max-height: 640px) { .overlay { padding: 16px 16px 14px; } }
