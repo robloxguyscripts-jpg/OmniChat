@@ -37,12 +37,14 @@ function list(root) {
 // The full path of a file in the workspace, refusing anything that leads out of
 // it, whether by "..", an absolute path or a link.
 function inside(root, name) {
-  const base = fs.realpathSync(root);
+  // The native form, as the tools use, so a shortened Windows folder name
+  // (RUNNER~1) does not make a file look outside.
+  const base = fs.realpathSync.native(root);
   const full = path.resolve(base, String(name));
   let there = full;
   while (!fs.existsSync(there)) there = path.dirname(there);
   const within = (file) => file.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
-  if (!within(full) || (fs.realpathSync(there) !== base && !within(fs.realpathSync(there)))) throw new Error('That file is outside the workspace.');
+  if (!within(full) || (fs.realpathSync.native(there) !== base && !within(fs.realpathSync.native(there)))) throw new Error('That file is outside the workspace.');
   return full;
 }
 

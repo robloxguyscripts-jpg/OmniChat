@@ -158,6 +158,7 @@ app.whenReady().then(async () => {
     check('a saved file keeps its line endings', fs.readFileSync(path.join(dir, 'src', 'a.js'), 'utf8') === 'one\r\nthree\r\n');
     const refused = (act) => { try { act(); return false; } catch (error) { return error.message; } };
     check('a file changed since it was opened is not overwritten', /changed on disk/.test(refused(() => space.write(dir, 'src/a.js', 'x', opened.changed - 5))));
+    check('a file is read by the full path a tool gives', /./.test(space.read(dir, fs.realpathSync.native(path.join(dir, 'src', 'a.js'))).text));
     check('nothing outside the workspace can be read or written', [() => space.read(dir, '../server.js'), () => space.read(dir, path.join(root, 'server.js')), () => space.write(dir, '../out.txt', 'x')].every((act) => /outside/.test(refused(act))));
     const editorList = space.editors({ platform: 'linux', env: { PATH: '/usr/bin' }, exists: (file) => file === '/usr/bin/code' });
     check('an installed editor is found', (editorList.length === 1 && editorList[0].name === 'VS Code') || editorList);
