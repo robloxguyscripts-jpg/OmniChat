@@ -155,6 +155,8 @@ async function run(win) {
   await send('write a note');
   await wait(3500);
   const note = path.join(T, 'OmniChat Workspace', 'note.txt');
+  // The Allow window takes longer on some machines, so the reply is waited for.
+  await js(`for(let i=0;i<60 && !$$('.message.assistant').at(-1)?.innerText.includes('the note is saved');i+=1) await wait(250);`);
   check('tool writes the file after approval', fs.existsSync(note) && fs.readFileSync(note, 'utf8') === 'written by a tool' || approvals);
   check('approval shows the change', /note\.txt/.test(approvals[0]) && /\+ written by a tool/.test(approvals[0]) || approvals);
   check('tool step and answer shown', await js(`const m=$$('.message.assistant').at(-1);return !!m.querySelector('.tool-step .ph-check') && m.innerText.includes('Done: the note is saved.') && !m.innerText.includes('tool_call') || m.innerText`));
