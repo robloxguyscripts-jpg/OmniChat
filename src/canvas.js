@@ -66,7 +66,7 @@ async function runCode() {
   if (busy) return;
   if (!window.omni?.code) return show('Running code needs the desktop app.');
   const view = $('#canvasStage .run');
-  setBusy(true, 'Running...');
+  setBusy(true, /^c/.test(language) ? 'Compiling and running. The first build can take a few minutes.' : 'Running...');
   const result = await window.omni.code.run(language, $('#canvasCode').value).catch((error) => ({ ok: false, output: error.message }));
   // The Canvas may show something else by now.
   if (view !== $('#canvasStage .run')) return setBusy(false);
