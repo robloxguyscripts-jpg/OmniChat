@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { showWhatsNew } from './whats-new.js';
 import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
@@ -6,7 +7,7 @@ import { due, dayKey } from './schedule.js';
 import { initLibrary, openLibrary } from './ollama-library.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
-import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
+import { ACCENTS, BACKGROUNDS, HEX, accentColour, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
 import { initCanvas, openCanvas, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
@@ -1001,6 +1002,10 @@ const RANGES = { fontSize: ['#fontOut', (v) => `${v}px`], speed: ['#speedOut', (
 function renderDrawer() {
   $('#swatches').innerHTML = Object.entries(ACCENTS).map(([key, [name, hex]]) =>
     `<button type="button" data-accent="${key}" title="${name}" aria-label="${name}" class="${prefs.accent === key ? 'active' : ''}" style="--c:${hex}"><i class="ph-bold ph-check"></i></button>`).join('');
+  $('#backgrounds').innerHTML = Object.entries(BACKGROUNDS).map(([key, [name, , , raised]]) =>
+    `<button type="button" data-background="${key}" title="${name}" aria-label="${name}" class="${(prefs.background || 'midnight') === key ? 'active' : ''}" style="--c:${raised}"><i class="ph-bold ph-check"></i></button>`).join('');
+  $('#accentPick').value = accentColour(prefs.accent).toLowerCase();
+  if (document.activeElement !== $('#accentHex')) $('#accentHex').value = accentColour(prefs.accent);
   for (const [name, [output, format]] of Object.entries(RANGES)) {
     $(`#${name}`).value = prefs[name];
     $(output).textContent = format(prefs[name]);
@@ -1036,6 +1041,7 @@ function closeOverlays() {
   $('#projectOverlay').classList.remove('open');
   $('#ollamaOverlay').classList.remove('open');
   $('#zstdOverlay').classList.remove('open');
+  $('#newsOverlay').classList.remove('open');
   retryId = null;
   setDrawer(false);
   closeMenus();
@@ -1601,6 +1607,16 @@ $('#swatches').addEventListener('click', (event) => {
   const swatch = event.target.closest('[data-accent]');
   if (swatch) updateAppearance('accent', swatch.dataset.accent);
 });
+$('#backgrounds').addEventListener('click', (event) => {
+  const swatch = event.target.closest('[data-background]');
+  if (swatch) updateAppearance('background', swatch.dataset.background);
+});
+$('#accentPick').addEventListener('input', (event) => updateAppearance('accent', event.target.value.toUpperCase()));
+// A code takes effect once it is complete; the "#" may be left off.
+$('#accentHex').addEventListener('input', (event) => {
+  const hex = `#${event.target.value.trim().replace(/^#/, '')}`;
+  if (HEX.test(hex)) updateAppearance('accent', hex.toUpperCase());
+});
 for (const name of Object.keys(RANGES)) {
   $(`#${name}`).addEventListener('input', (event) => updateAppearance(name, Number(event.target.value)));
 }
@@ -1651,6 +1667,7 @@ initLibrary({
   use: (id) => { closeOverlays(); setModel(id); $('#input').focus(); }
 });
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
+showWhatsNew(prefs, persistPrefs);
 // An Ollama set up from the app needs a moment to start before it can load.
 setTimeout(() => warm(prefs.model), 3000);
 window.omni?.onAsk(({ text, note }) => {

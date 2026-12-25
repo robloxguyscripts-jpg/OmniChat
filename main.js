@@ -31,6 +31,7 @@ const ROUTES = {
   '/src/styles.css': 'src/styles.css',
   '/src/app.js': 'src/app.js',
   '/src/providers.js': 'src/providers.js',
+  '/src/whats-new.js': 'src/whats-new.js',
   '/src/puter-bridge.js': 'src/puter-bridge.js',
   '/src/markdown.js': 'src/markdown.js',
   '/src/store.js': 'src/store.js',

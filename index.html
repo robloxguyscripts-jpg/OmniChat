@@ -137,6 +137,10 @@
     <div class="drawer-head"><h2>Customize</h2><button class="icon-btn" id="drawerClose" title="Close"><i class="ph ph-x"></i></button></div>
     <div class="drawer-body">
       <div class="field"><span>Accent color</span><div class="swatches" id="swatches"></div></div>
+      <div class="field"><span>Exact color</span>
+        <div class="exact"><input type="color" id="accentPick" title="Pick any color"><i class="ph ph-eyedropper"></i><input type="text" id="accentHex" maxlength="7" placeholder="#5B86FF" spellcheck="false" aria-label="Color code"></div>
+      </div>
+      <div class="field"><span>Background</span><div class="swatches" id="backgrounds"></div></div>
       <label class="field"><span>Chat font size <output id="fontOut"></output></span><input type="range" id="fontSize" min="12" max="19" step="0.5"></label>
       <label class="field"><span>Animation speed <output id="speedOut"></output></span><input type="range" id="speed" min="0.5" max="2" step="0.25"></label>
       <label class="check"><input type="checkbox" id="reduceMotion">Reduce motion</label>
@@ -237,6 +241,20 @@
     <div class="palette catalog" role="dialog" aria-label="Ollama models">
       <div class="palette-search"><i class="ph ph-magnifying-glass"></i><input id="ollamaInput" type="text" placeholder="Search every Ollama model" spellcheck="false"><button class="icon-btn" id="ollamaClose" title="Close"><i class="ph ph-x"></i></button></div>
       <div class="palette-list" id="ollamaList"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="newsOverlay">
+    <div class="modal news" role="dialog" aria-label="What's new">
+      <div class="modal-head">
+        <div><h2><i class="ph-fill ph-sparkle"></i>What's new in <span id="newsVersion"></span></h2></div>
+        <button type="button" class="icon-btn" id="newsClose" title="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-body md" id="newsBody"></div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" id="newsOkay"><i class="ph-bold ph-check"></i> Okay</button>
+      </div>
     </div>
   </div>
 

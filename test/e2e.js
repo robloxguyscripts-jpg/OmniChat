@@ -354,6 +354,20 @@ async function run(win) {
   await send('make a python clock');
   check('the earlier request is marked finished', await js(`const s=window.sent;const at=s.findIndex(m=>m.content==='run my old command');return (at>=0 && s[at+1].role==='assistant' && s[at+1].content.includes('is finished')) || JSON.stringify(s.slice(1)).slice(0,500)`));
 
+  // The release notes show once after an update, and not on a new install.
+  await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/releases/tags/')?Promise.resolve(new Response(JSON.stringify({body:'**New**\\n- A shiny thing\\n\\n**Getting it**\\n- not shown'}))):real(u,o);const {showWhatsNew}=await import('/src/whats-new.js');window.seenTest={seenVersion:''};await showWhatsNew(window.seenTest,()=>{},false);window.newAfterInstall=$('#newsOverlay').classList.contains('open');window.seenTest={seenVersion:'1.0.0'};await showWhatsNew(window.seenTest,()=>{},true);await wait(600);`);
+  check('a new install is not shown release notes', await js(`return window.newAfterInstall===false`));
+  check('an update shows its release notes', await js(`const t=$('#newsBody').innerText;return ($('#newsOverlay').classList.contains('open') && t.includes('A shiny thing') && !t.includes('not shown') && !!window.seenTest.seenVersion) || t`));
+  await shot('whats-new');
+  await js(`$('#newsOkay').click();await wait(400);const {showWhatsNew}=await import('/src/whats-new.js');await showWhatsNew(window.seenTest,()=>{},true);`);
+  check('and only once', await js(`return !$('#newsOverlay').classList.contains('open')`));
+
+  // Any exact colour, and a choice of dark backgrounds.
+  await js(`$('#drawerBtn').click();await wait(600);const h=$('#accentHex');h.focus();h.value='12ab9f';h.dispatchEvent(new Event('input'));$('#backgrounds [data-background="navy"]').click();await wait(400);`);
+  check('an exact colour and a background apply', await js(`const s=document.documentElement.style;return (s.getPropertyValue('--accent')==='#12AB9F' && s.getPropertyValue('--accent-rgb')==='18, 171, 159' && s.getPropertyValue('--canvas')==='#0A0F1C' && $$('#swatches button').length===10) || s.cssText`));
+  await shot('colours');
+  await js(`$('#swatches [data-accent="cobalt"]').click();$('#backgrounds [data-background="midnight"]').click();$('#drawerClose').click();await wait(400);`);
+
   // The window is sized to its screen.
   const size = require(path.join(root, 'window-size.js'));
   const area = (width, height) => ({ x: 0, y: 0, width, height });
@@ -369,7 +383,7 @@ async function run(win) {
   win.setSize(880, 620);
   wc.setZoomFactor(1.5);
   await wait(900);
-  check('the model button and Arena button do not overlap', await js(`const p=$('#modelPill').getBoundingClientRect(),a=$('#arenaBtn').getBoundingClientRect();return (p.right<=a.left+1 && getComputedStyle($('#modelBadge')).display==='none') || [p.right,a.left]`));
+  check('the model button and Arena button do not overlap', await js(`const p=$('#modelPill').getBoundingClientRect(),a=$('#arenaBtn').getBoundingClientRect();return (p.right<=a.left+1 && (innerWidth>760 || getComputedStyle($('#modelBadge')).display==='none')) || [p.right,a.left,innerWidth]`));
   check('Close sign-in has its own strip', await js(`const b=$('#puterBox > .btn').getBoundingClientRect(), f=$('#puterBox iframe').getBoundingClientRect();return b.bottom<=f.top+1 || [b.bottom,f.top]`));
   wc.setZoomFactor(1);
   win.setSize(...sizeBefore);

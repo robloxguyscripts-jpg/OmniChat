@@ -430,7 +430,13 @@ body.arena .thread, body.arena .composer-wrap { max-width: 1180px; }
 .field select { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font: inherit; }
 .check { display: flex; align-items: center; gap: 9px; }
 .check input { accent-color: var(--accent); }
-.swatches { display: flex; gap: 10px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.exact { display: flex; align-items: center; gap: 8px; }
+.exact input[type="color"] { width: 36px; height: 30px; flex: none; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); cursor: pointer; }
+.exact i { color: var(--accent); font-size: 15px; }
+.exact input[type="text"] { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); font: 12px var(--mono); text-transform: uppercase; }
+#backgrounds button { border: 1px solid rgba(255, 255, 255, 0.18); }
+#backgrounds button.active { color: var(--accent); box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--accent); }
 .swatches button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--c); color: transparent; box-shadow: var(--edge); }
 .swatches button.active { color: #0B0D10; box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--c); }
 .modal-tabs { padding: 12px 20px 0; }
@@ -770,3 +776,6 @@ body.approval { border: 1px solid rgba(var(--accent-rgb), 0.45); box-shadow: ins
 @media (max-width: 760px) { .titlebar .model-pill { overflow: hidden; } .titlebar .model-pill .badge, .titlebar .versus { display: none; } }
 .puter-box iframe { width: 100%; height: 100%; border: 0; color-scheme: light; }
 .puter-box > .btn { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; }
+.modal.news { width: 520px; max-width: calc(100% - 32px); height: auto; max-height: calc(100% - 32px); border-color: rgba(var(--accent-rgb), 0.45); }
+.modal.news .modal-body { overflow-y: auto; min-height: 0; font-size: 13px; }
+.modal.news .modal-body ul, .modal.news .modal-body ol { padding-left: 20px; }

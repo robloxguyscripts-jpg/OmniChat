@@ -50,6 +50,7 @@ export const DEFAULT_PREFS = {
   arena: false,
   modelB: 'puter|google/gemini-4-argon',
   accent: 'cobalt',
+  background: 'midnight',
   fontSize: 14,
   speed: 1,
   reduceMotion: false,
@@ -69,7 +70,8 @@ export const DEFAULT_PREFS = {
   autoUpdateCheck: true,
   askHotkey: true,
   project: '',
-  schedules: []
+  schedules: [],
+  seenVersion: ''
 };
 
 export const uid = () => crypto.randomUUID();
