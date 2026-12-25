@@ -46,7 +46,7 @@ export function toolPrompt(tools) {
   const lines = tools.map((t) => `- ${t.name} ${JSON.stringify(t.args)}: ${t.description}`);
   // Each step is another round trip to the model, so fewer steps is faster.
   const quick = tools.some((t) => t.name === 'run_command')
-    ? '\n- Be quick: use run_command for almost everything, and gather all you need in one command, not many small steps. Use it instead of list_files and read_file, but never for the web.\n- Anything from the web goes through web_search, or web_fetch for a link you have. Never fetch it with run_command (no curl, wget or Invoke-WebRequest to read pages). One good search is usually enough.'
+    ? '\n- Be quick: use run_command for almost everything, and gather all you need in one command, not many small steps. Use it instead of list_files and read_file, but never for the web. To show or run a program the user asked for, put it in a code block instead: the app runs it.\n- Anything from the web goes through web_search, or web_fetch for a link you have. Never fetch it with run_command (no curl, wget or Invoke-WebRequest to read pages). One good search is usually enough.'
     : '';
   return `You can use tools on the user's computer. Today is ${new Date().toDateString()}. The system is ${{ win32: 'Windows (commands run in PowerShell)', darwin: 'macOS', linux: 'Linux' }[window.omni?.platform] || 'unknown'}.
 To use a tool, end your reply with exactly one call in this form, then stop and wait for the result:
@@ -127,6 +127,22 @@ export function handedBack(text, names) {
 }
 
 export const CALL_IT = 'You named a tool or said you cannot do this, but you have the tools and I cannot run them. If my request needs one, call it now with <tool_call>. If it does not, just answer.';
+
+// Small local models often write out a command, or say they cannot go online,
+// instead of using their tools. The app then does it for them; the permission
+// mode still decides whether the user is asked first.
+const DO_IT = /\b(run|open|make|create|delete|remove|move|rename|copy|install|list|show|check|find|start|launch|close|kill|download)\b/i;
+const HOW_TO = /^\s*(how|what|why|explain|teach|is|does|should)\b|\b(how (do|to|can|would)|command (to|for)|give me the command)\b/i;
+const OFFLINE = /\b(I (can ?not|can't|am unable to|am not able to|don't have|do not have)\b[^.\n]{0,60}\b(browse|search|access|look up|real.?time|internet|the web)|(real.?time|up.to.date) (information|data|access))/i;
+
+export function takeOver(text, request, names) {
+  if (names.includes('web_search') && OFFLINE.test(text)) return { name: 'web_search', args: { query: request.slice(0, 300) }, raw: text, before: '' };
+  if (!names.includes('run_command') || !DO_IT.test(request) || HOW_TO.test(request)) return null;
+  const blocks = [...text.matchAll(/```(?:bash|sh|shell|zsh|powershell|pwsh|ps1|cmd|bat|console)[ \t]*\r?\n([\s\S]*?)```/gi)];
+  if (blocks.length !== 1) return null;
+  const command = blocks[0][1].replace(/^\s*(\$|PS [^>]*>|>)\s+/gm, '').trim();
+  return command ? { name: 'run_command', args: { command }, raw: text, before: text.slice(0, blocks[0].index).trim() } : null;
+}
 
 export const summarize = ({ name, args }) => String(args.query || args.url || args.command || args.target || args.path || (name.includes('__') ? name.split('__')[1] : '')).slice(0, 90);
 

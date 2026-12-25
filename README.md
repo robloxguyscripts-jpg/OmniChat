@@ -99,6 +99,10 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 
 ### Appearance
 - Ten accent colors, any exact color by picker or code, and six dark backgrounds
+- In Code mode, a Python, C, C++ or Java program you ask for opens and runs inside the app
+- Code a model writes to a file is shown in the app first, with **Apply** and **Decline**
+- Closing the window offers **Minimize to tray** or **Quit**
+- Opens your workspace in VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA
 - **Code** and **Chat** modes, switched in the title bar. Code mode (the default) has a **workspace panel**: browse the folder's files, edit several in tabs, and open them in VS Code, Cursor, Windsurf, VSCodium or Zed
 - Chat font size, animation speed and reduced motion
 - Collapsible sidebar

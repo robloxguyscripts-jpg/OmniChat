@@ -409,6 +409,12 @@ body.arena .thread, body.arena .composer-wrap { max-width: 1180px; }
 .canvas-inner { width: var(--canvas-fit); height: 100%; display: flex; flex-direction: column; }
 .canvas-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--line); }
 .canvas-head .copy-label { display: none; }
+.canvas-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid rgba(var(--accent-rgb), 0.45); background: rgba(var(--accent-rgb), 0.08); font-size: 12.5px; animation: rise-in calc(0.35s * var(--t)) var(--spring); }
+.canvas-ask[hidden] { display: none; }
+.canvas-ask > i { color: var(--accent); font-size: 17px; }
+.canvas-ask > span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.modal.closing { width: 420px; max-width: calc(100% - 32px); height: auto; max-height: calc(100% - 32px); border-color: rgba(var(--accent-rgb), 0.45); }
+.modal.closing .modal-body { font-size: 13px; }
 .canvas-stage { flex: 1; min-height: 0; display: flex; justify-content: center; }
 .canvas-stage iframe { width: 100%; height: 100%; border: 0; background: #fff; transition: width calc(0.45s * var(--t)) var(--spring); }
 .canvas-stage.mobile { padding: 14px 0; }

@@ -50,6 +50,13 @@ contextBridge.exposeInMainWorld('omni', {
     cancel: () => ipcRenderer.invoke('ollama:cancel'),
     onProgress: (listener) => ipcRenderer.on('ollama:progress', (_event, text) => listener(text))
   },
+  onPropose: (show, done) => {
+    ipcRenderer.on('file:propose', (_event, file) => show(file));
+    ipcRenderer.on('file:done', () => done());
+  },
+  answerProposal: (id, yes) => ipcRenderer.invoke('file:answer', id, yes),
+  onClosing: (callback) => { ipcRenderer.on('app:closing', () => callback()); },
+  answerClose: (choice) => ipcRenderer.invoke('app:close-answer', choice),
   onAsk: (callback) => { ipcRenderer.on('ask:selection', (_event, data) => callback(data)); },
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (callback) => { ipcRenderer.on('update:progress', (_event, percent) => callback(Number(percent))); },

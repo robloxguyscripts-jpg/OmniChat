@@ -132,6 +132,9 @@
           <button class="act copy-btn" id="canvasCopy" title="Copy code"><span class="morph"><i class="ph ph-copy"></i><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></span><span class="copy-label">Copy</span></button>
           <button class="icon-btn" id="canvasClose" title="Close (Ctrl+\)"><i class="ph ph-x"></i></button>
         </div>
+        <div class="canvas-ask" id="canvasAsk" hidden><i class="ph-fill ph-file-code"></i><span id="canvasAskText"></span>
+          <button type="button" class="btn primary" id="canvasApply"><i class="ph-bold ph-check"></i> Apply</button>
+          <button type="button" class="btn" id="canvasDecline"><i class="ph ph-x"></i> Decline</button></div>
         <div class="canvas-stage" id="canvasStage"></div>
         <textarea class="canvas-code" id="canvasCode" spellcheck="false" placeholder="Type HTML here to preview it live."></textarea>
       </div>
@@ -267,6 +270,24 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="wsRefresh"><i class="ph ph-arrows-clockwise"></i> Refresh</button>
         <button type="button" class="btn primary" id="wsSave" disabled><i class="ph ph-floppy-disk"></i> Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="closeOverlay">
+    <div class="modal closing" role="dialog" aria-label="Close OmniChat">
+      <div class="modal-head">
+        <div><h2><i class="ph-fill ph-power"></i>Close OmniChat?</h2></div>
+        <button type="button" class="icon-btn" id="closeCancel" title="Cancel"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p>In the tray it keeps running and opens at once from its shortcut.</p>
+        <label class="check"><input type="checkbox" id="closeRemember">Remember my choice</label>
+      </div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="closeQuit"><i class="ph ph-power"></i> Quit</button>
+        <button type="button" class="btn primary" id="closeTray"><i class="ph ph-tray"></i> Minimize to tray</button>
       </div>
     </div>
   </div>

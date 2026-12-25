@@ -68,6 +68,7 @@ export const DEFAULT_PREFS = {
   mic: '',
   hotkey: true,
   keepInTray: false,
+  onClose: '',
   autoUpdateCheck: true,
   askHotkey: true,
   project: '',

@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, CALL_IT, MAX_STEPS } from './tools.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, takeOver, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
@@ -9,7 +9,7 @@ import { initLibrary, openLibrary } from './ollama-library.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, BACKGROUNDS, HEX, accentColour, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
-import { initCanvas, openCanvas, setCanvasOpen, isCanvasOpen } from './canvas.js';
+import { initCanvas, openCanvas, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
 import { initExtras, openToolbox } from './extras.js';
@@ -522,9 +522,45 @@ function systemPrompt() {
 // Each arena lane sees its own earlier answers, not the other model's.
 // Code mode, the default, is for building things; chat mode is for talking.
 const MODE_PROMPTS = {
-  code: 'You are in code mode: the user is building software. Give working, complete code. When you have file tools, put code in real files in the workspace (one write_file per file) instead of pasting long listings, read a file before changing it, and run it or its tests to check. Keep the explanation short.',
+  code: 'You are in code mode: the user is building software. Give working, complete code. When asked for a program or script (Python, C, C++ or Java), put the whole program in one fenced code block tagged with its language: the app opens it and runs it itself, so do not save it to a file, run it with a tool or ask the user to open it. Use the file tools when the user asks for files or works on an existing or multi-file project; then read a file before changing it. Keep the explanation short.',
   chat: 'You are in chat mode: talk naturally and answer directly. Write code or change files only when asked for.'
 };
+
+// A program that was asked for opens in the Canvas and runs there. Running
+// still asks first unless the tools are on Full access.
+const ASKS_FOR_PROGRAM = /\b(make|create|write|build|run|generate|give me|program|script|game)\b/i;
+// Code a tool wrote to a file opens in the app too.
+const WRITTEN = /\.(py|jsx?|tsx?|html?|css|svg|md|c|cpp|cc|h|hpp|java|cs|go|rs|rb|php|swift|kt|sh|ps1|sql|json|ya?ml|toml|xml|vue|svelte|lua|r|dart)$/i;
+const SAVE_AS = { python: 'main.py', py: 'main.py', c: 'main.c', cpp: 'main.cpp', 'c++': 'main.cpp', html: 'index.html', svg: 'image.svg' };
+
+// Offers to keep a program that was only shown, without replacing any file.
+function saveBar(program) {
+  if (!window.omni?.files) return null;
+  const name = SAVE_AS[program.lang] || `${program.code.match(/public\s+class\s+(\w+)/)?.[1] || 'Main'}.java`;
+  return {
+    label: `Save this as ${name} in your workspace?`,
+    answer: async (yes) => {
+      if (!yes) return;
+      for (let n = 1; n <= 20; n += 1) {
+        const file = n === 1 ? name : name.replace('.', `-${n}.`);
+        const result = await window.omni.files.write(file, program.code);
+        if (!result?.error) return toast(`Saved ${file}`);
+      }
+      toast('Could not save the file.');
+    }
+  };
+}
+
+function runInApp(reply, chat, written) {
+  const asked = chat.messages[chat.messages.indexOf(reply) - 1]?.content || '';
+  if (reply.arena || chat.id !== activeId) return;
+  if (written) return openCanvas(written.code, written.lang, ASKS_FOR_PROGRAM.test(asked));
+  if (prefs.mode !== 'code' || !ASKS_FOR_PROGRAM.test(asked)) return;
+  const block = [...reply.content.matchAll(/```(python|py|c\+\+|cpp|c|java|html|svg)[ \t]*\r?\n([\s\S]*?)```/gi)].pop();
+  if (!block?.[2].trim()) return;
+  const program = { lang: block[1].toLowerCase(), code: block[2] };
+  openCanvas(program.code, program.lang, true, saveBar(program));
+}
 
 function applyMode() {
   document.querySelectorAll('[data-appmode]').forEach((button) => {
@@ -603,7 +639,9 @@ async function run(chat, reply, entry, { only, background } = {}) {
     }
     let continuing = false; // the next part belongs straight after the last
     let reminded = false;
+    let taken = false; // a handed-back command was run for a local model
     let failures = 0; // tool calls that failed one after another
+    let written = null; // the last program the model saved to a file
     for (let step = 0; ; step += 1) {
       const before = !reply.content ? '' : continuing ? reply.content : `${reply.content}\n\n`;
       continuing = false;
@@ -624,7 +662,11 @@ async function run(chat, reply, entry, { only, background } = {}) {
           if (!frame) frame = requestAnimationFrame(reveal);
         }
       });
-      const call = tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null;
+      let call = tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null;
+      if (!call && !taken && !cut && !signal.aborted && entry.provider === 'ollama' && step < MAX_STEPS) {
+        call = takeOver(raw, chat.messages[chat.messages.indexOf(reply) - 1]?.content || '', tools.map((t) => t.name));
+        taken = !!call;
+      }
       if (!call) {
         if (!reminded && !cut && !signal.aborted && tools.length && step < MAX_STEPS && handedBack(raw, tools.map((t) => t.name))) {
           reminded = true;
@@ -666,11 +708,16 @@ async function run(chat, reply, entry, { only, background } = {}) {
       refreshFull(reply);
       if (signal.aborted) throw new Error('Stopped');
       failures = result.ok ? 0 : failures + 1;
+      const extension = String(call.args?.path || '').match(WRITTEN)?.[1].toLowerCase();
+      if (result.ok && /(write|create|save)\w*file/i.test(call.name) && extension && typeof call.args.content === 'string' && !call.args.append) {
+        written = { lang: extension, code: call.args.content };
+      }
       const enough = failures >= 3 ? '\n\nThree tool calls in a row have failed. Do not call another: tell the user what failed and what they can do.' : '';
       messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) + enough });
     }
     if (!reply.content && !reply.tools) reply.error = 'The model returned an empty response.';
     else if (entry.provider === 'puter') estimateCost(reply, entry, chat);
+    if (!signal.aborted && !background) runInApp(reply, chat, written);
   } catch (error) {
     if (signal.aborted) {
       reply.stopped = true;
@@ -1610,7 +1657,8 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
-    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
+    if (isOpen('#closeOverlay')) closeChoice('cancel');
+    else if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();
       toggleProjectMenu(false);
       $('#input').focus();
@@ -1663,6 +1711,31 @@ $('#drawer').inert = true;
 applyAppearance(prefs);
 initSpotlight();
 initCanvas(prefs, persistPrefs, copy);
+// A tool wants to write a code file: it is shown here first.
+window.omni?.onPropose?.((file) => openCanvas(file.content, file.path.split('.').pop().toLowerCase(), false, {
+  label: `Write ${file.path.split(/[\\/]/).pop()} to your workspace?`, answer: (yes) => window.omni.answerProposal(file.id, yes)
+}), () => closeAsk());
+
+/* ---------- closing the window ---------- */
+
+const closeChoice = (choice) => {
+  $('#closeOverlay').classList.remove('open');
+  if (choice !== 'cancel' && $('#closeRemember').checked) {
+    prefs.onClose = choice;
+    persistPrefs();
+    window.omni.configure({ hotkey: prefs.hotkey, onClose: choice, ask: prefs.askHotkey });
+  }
+  window.omni.answerClose(choice);
+};
+window.omni?.onClosing?.(() => {
+  persist();
+  $('#closeRemember').checked = false;
+  $('#closeOverlay').classList.add('open');
+  $('#closeTray').focus();
+});
+$('#closeTray').addEventListener('click', () => closeChoice('tray'));
+$('#closeQuit').addEventListener('click', () => closeChoice('quit'));
+$('#closeCancel').addEventListener('click', () => closeChoice('cancel'));
 initVoice({
   button: $('#micBtn'),
   device: () => prefs.mic,

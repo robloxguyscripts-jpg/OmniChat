@@ -5,7 +5,25 @@ import { selectSegment, slidePill } from './appearance.js';
 const $ = (selector) => document.querySelector(selector);
 const KINDS = { python: 'run', py: 'run', c: 'run', cpp: 'run', 'c++': 'run', java: 'run', html: 'html', svg: 'html', css: 'css', javascript: 'js', js: 'js', markdown: 'md', md: 'md' };
 
+// Languages with nothing to preview: their code is shown as it is.
+const PLAIN = /^(ts|tsx|jsx|cs|go|rs|rb|php|swift|kt|sh|ps1|sql|json|ya?ml|toml|vue|svelte|lua|r|dart|h|hpp)$/;
+const ALSO = { htm: 'html', cc: 'run' };
+
 let kind = 'html';
+let asking = null; // the Apply or Decline question on show
+
+function answerAsk(yes) {
+  const answer = asking;
+  closeAsk();
+  answer?.(yes);
+}
+
+// Takes the question away without answering it.
+export function closeAsk() {
+  asking = null;
+  $('#canvasAsk').hidden = true;
+  $('#canvasCode').readOnly = false;
+}
 let timer = 0;
 
 export const canvasKind = (language) => KINDS[language] || null;
@@ -131,6 +149,10 @@ function refresh() {
     if (!$('#canvasStage .run')) $('#canvasStage').replaceChildren(runView());
     return;
   }
+  if (kind === 'text') {
+    $('#canvasStage').innerHTML = '<div class="run"><pre class="run-out">There is no preview for this language. Its code is under Code.</pre></div>';
+    return;
+  }
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.title = 'Canvas preview';
@@ -143,6 +165,7 @@ function refresh() {
 export const isCanvasOpen = () => $('#canvas').classList.contains('open');
 
 export function setCanvasOpen(open) {
+  if (!open) answerAsk(false);
   $('#canvas').classList.toggle('open', open);
   $('#canvas').inert = !open;
   if (!open) return;
@@ -155,16 +178,24 @@ function showPane(pane) {
   $('#canvas').dataset.pane = pane;
 }
 
-export function openCanvas(code, lang, run = false) {
-  language = lang;
-  kind = canvasKind(lang) || 'html';
+export function openCanvas(code, lang, run = false, ask = null) {
+  answerAsk(false); // an unanswered question about other code counts as no
+  language = lang === 'cc' ? 'cpp' : lang;
+  kind = canvasKind(lang) || ALSO[lang] || (PLAIN.test(lang) ? 'text' : 'html');
   leave();
   $('#canvasStage').replaceChildren();
   $('#canvasLang').textContent = lang || 'html';
   $('#canvasCode').value = code;
-  showPane('preview');
+  showPane(kind === 'text' ? 'code' : 'preview');
   setCanvasOpen(true);
   refresh();
+  if (ask) {
+    asking = ask.answer;
+    $('#canvasAskText').textContent = ask.label;
+    $('#canvasAsk').hidden = false;
+    // What Apply writes is what was proposed, so it cannot be edited meanwhile.
+    $('#canvasCode').readOnly = true;
+  }
   if (run && kind === 'run') runCode();
 }
 
@@ -216,4 +247,6 @@ export function initCanvas(prefs, savePrefs, copyText) {
   window.omni?.code?.onOutput(append);
   $('#canvasCopy').addEventListener('click', (event) => copyText(event.currentTarget, $('#canvasCode').value));
   $('#canvasClose').addEventListener('click', () => setCanvasOpen(false));
+  $('#canvasApply').addEventListener('click', () => answerAsk(true));
+  $('#canvasDecline').addEventListener('click', () => answerAsk(false));
 }

@@ -97,7 +97,7 @@ jobs:
       - name: Launch the built app (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: mkdir shots && node test/launch.js dist/OmniChat.exe shots/windows.png
+        run: mkdir shots && node test/launch.js dist/OmniChat.exe shots/windows.png && node test/instant.js dist/OmniChat.exe
       - name: Launch the built app (macOS)
         if: runner.os == 'macOS'
         run: |

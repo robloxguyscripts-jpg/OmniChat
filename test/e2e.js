@@ -92,7 +92,7 @@ async function run(win) {
   await shot('update');
   check('hotkey registered', globalShortcut.isRegistered({ darwin: 'Command+Space', linux: 'Super+Space' }[process.platform] || 'Alt+Space')
       || globalShortcut.isRegistered('CommandOrControl+Shift+Space'));
-  await js(`$('#updateBanner button').click();$('#toolBtn').click();await wait(300);$('[data-tool="app"]').click();if (window.omni.platform !== 'linux') $('[data-pref="keepInTray"]').click();await wait(300);$('#toolClose').click();`);
+  await js(`$('#updateBanner button').click();$('#toolBtn').click();await wait(300);$('[data-tool="app"]').click();await wait(300);$('#toolClose').click();`);
 
   // Voice: a tone stands in for speech, then a silent microphone.
   await js(`window.puter.ai.speech2txt=async()=>({text:'spoken words'});
@@ -386,6 +386,48 @@ async function run(win) {
   check('a workspace file is edited and saved', fs.readFileSync(path.join(T, 'OmniChat Workspace', 'app', 'main.py'), 'utf8') === 'print(2)');
   await js(`$('#wsClose').click();await wait(300);`);
 
+  // A program that is asked for opens and runs inside the app, with no file.
+  approve = true;
+  await js(`$('#newChatBtn').click();window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\nprint("auto", 5*5)\\n\`\`\`'}})();`);
+  await send('make a python program');
+  for (let i = 0; i < 30 && !/auto 25|not installed/.test(await outcome()); i += 1) await wait(1000);
+  check('an asked-for program runs in the app by itself', /auto 25|not installed/.test(await outcome()) && await js(`return $('#canvas').classList.contains('open')`) === true || await outcome());
+  await js(`$('#canvasClose').click();await wait(400);$('#newChatBtn').click();`);
+  await send('explain python to me');
+  await wait(1500);
+  check('code that was only mentioned does not run', await js(`return !$('#canvas').classList.contains('open')`));
+  approve = false;
+
+  check('a handed-back command or web question is done for a local model', await js(`const {takeOver}=await import('/src/tools.js');const names=['run_command','web_search'];
+    const block='Run this:\\n\`\`\`bash\\n$ mkdir demo\\n\`\`\`';
+    return takeOver(block,'create a demo folder',names)?.args.command==='mkdir demo' && takeOver(block,'how do I create a folder?',names)===null
+      && takeOver("I can't access real-time information.",'weather in Paris',names)?.name==='web_search' && takeOver('Hello!','open notepad',names)===null`) === true);
+
+  // Test windows are never really shown, so this one reports what it was asked to do.
+  let shown = true;
+  win.isVisible = () => shown;
+  win.show = () => { shown = true; };
+  win.hide = () => { shown = false; };
+
+  // A code file a tool wants to write is shown in the app first.
+  await js(`$('#toolBtn').click();await wait(200);$('[data-tool="tools"]').click();await wait(300);$('[data-mode="review"]').click();await wait(600);$('#toolClose').click();`);
+  const propose = async (name) => {
+    await js(`$('#newChatBtn').click();window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Done.':'<tool_call>{"name":"write_file","arguments":{"path":"${name}","content":"<h1>hi</h1>"}}</tool_call>';return (async function*(){yield{text:reply}})()};`);
+    await send(`make ${name}`);
+    for (let i = 0; i < 20 && !await js(`return !$('#canvasAsk').hidden`); i += 1) await wait(300);
+  };
+  const written = (name) => fs.existsSync(path.join(T, 'OmniChat Workspace', name));
+  await propose('page.html');
+
+  check('a code file is previewed with Apply and Decline', await js(`return !$('#canvasAsk').hidden && $('#canvas').classList.contains('open') && $('#canvasCode').value === '<h1>hi</h1>'`) === true && !written('page.html'));
+  await shot('propose');
+  await js(`$('#canvasApply').click();await wait(1500);`);
+  check('Apply writes it', written('page.html'));
+  await propose('no.html');
+  await js(`$('#canvasDecline').click();await wait(1500);`);
+  check('Decline does not', !written('no.html'));
+  await js(`$('#canvasClose').click();await wait(400);$('#newChatBtn').click();`);
+
   // The window is sized to its screen.
   const size = require(path.join(root, 'window-size.js'));
   const area = (width, height) => ({ x: 0, y: 0, width, height });
@@ -414,11 +456,19 @@ async function run(win) {
   await js(`$('#input').value='';$('#input').dispatchEvent(new Event('input'));`);
   approve = false;
 
-  if (process.platform !== 'linux') {
-    win.close();
-    await wait(800);
-    check('close keeps running in tray', !win.isDestroyed() && !win.isVisible());
-  }
+  // Closing asks; the choice can be remembered.
+  win.close();
+  await wait(1200);
+
+  check('closing asks what to do', win.isVisible() && await js(`return $('#closeOverlay').classList.contains('open')`) === true);
+  await shot('close');
+  await js(`$('#closeRemember').checked=true;$('#closeTray').click();await wait(600);`);
+  check('it hides to the tray', !win.isDestroyed() && !win.isVisible());
+  win.show();
+  await wait(500);
+  win.close();
+  await wait(800);
+  check('and remembers the choice', !win.isDestroyed() && !win.isVisible() && await js(`return !$('#closeOverlay').classList.contains('open')`) === true);
 }
 const folderDir = () => path.join(T, 'folder', 'demo');
 async function fixtures() {

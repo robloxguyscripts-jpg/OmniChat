@@ -74,14 +74,38 @@ const EDITORS = [
   ['Cursor', 'cursor/Cursor.exe', 'Cursor', 'cursor'],
   ['Windsurf', 'Windsurf/Windsurf.exe', 'Windsurf', 'windsurf'],
   ['VSCodium', 'VSCodium/VSCodium.exe', 'VSCodium', 'codium'],
-  ['Zed', 'Zed/Zed.exe', 'Zed', 'zed']
+  ['Zed', 'Zed/Zed.exe', 'Zed', 'zed'],
+  ['IntelliJ IDEA', '', 'IntelliJ IDEA', 'idea'],
+  ['IntelliJ IDEA CE', '', 'IntelliJ IDEA CE', 'idea-community']
 ];
+
+// JetBrains puts the version in the folder name, so the folders are looked through.
+function jetbrains(env, exists, read) {
+  const roots = [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles && path.join(env.ProgramFiles, 'JetBrains')].filter(Boolean);
+  const found = [];
+  for (const root of roots) {
+    let names = [];
+    try {
+      names = read(root);
+    } catch { /* not there */ }
+    for (const name of names.filter((n) => n.startsWith('IntelliJ IDEA')).sort().reverse()) {
+      const exe = path.join(root, name, 'bin', 'idea64.exe');
+      if (exists(exe)) found.push(exe);
+    }
+  }
+  return found[0];
+}
 
 // The editors installed here. Programs are started directly, never through a
 // shell, so no file name is read as a command.
-function editors({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+function editors({ platform = process.platform, env = process.env, exists = fs.existsSync, read = fs.readdirSync } = {}) {
   return EDITORS.map(([name, exe, app, command]) => {
     if (platform === 'win32') {
+      if (!exe) {
+        // One entry covers both editions on Windows.
+        const idea = name === 'IntelliJ IDEA' && jetbrains(env, exists, read);
+        return idea && { name, command: idea, args: [] };
+      }
       const roots = [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles].filter(Boolean);
       const found = roots.map((root) => path.join(root, exe)).find(exists);
       return found && { name, command: found, args: [] };

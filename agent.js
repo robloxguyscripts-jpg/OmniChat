@@ -522,6 +522,11 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     return { full, inside: from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from) };
   }
 
+  // A code file inside the workspace can be shown in the app to apply or decline.
+  const CODE = /\.(py|jsx?|tsx?|html?|css|svg|md|c|cpp|cc|h|hpp|java|cs|go|rs|rb|php|swift|kt|sh|ps1|sql|json|ya?ml|toml|xml|vue|svelte|lua|r|dart)$/i;
+  const codeFile = (file, inside, content) => (inside && CODE.test(file) && typeof content === 'string' && content.length < 500000
+    ? { code: { path: file, content } } : {});
+
   async function allow(needed, details) {
     if (!needed || state.mode === 'full') return;
     if (!await ask(details)) throw new Error('The user did not allow this.');
@@ -585,7 +590,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       const { full, inside } = locate(String(at));
       const before = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
       const content = (append === true || append === 'true') && before !== null ? before + given : given;
-      await allow(state.mode === 'review' || !inside, { title: before === null ? 'Create a file' : 'Change a file', text: full, before, after: content });
+      await allow(state.mode === 'review' || !inside, { title: before === null ? 'Create a file' : 'Change a file', text: full, before, after: content, ...codeFile(full, inside, content) });
       // A replaced file is kept, so no change loses anything.
       made.undo = snapshot(backups, [full]);
       fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -657,7 +662,9 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       const json = JSON.stringify(args, null, 2);
       if (wipesDrive(json)) throw new Error('Refused: OmniChat does not format or wipe drives.');
       // "delete_all" should read as "delete all" to the risk check.
-      await allow(true, { title: `Use ${match.tool.name} from ${match.server}`, text: json, risk: risk(`${match.tool.name.replace(/_/g, ' ')} ${json}`) });
+      const writes = /(write|create|save)\w*file/i.test(match.tool.name) && typeof args.path === 'string';
+      await allow(true, { title: `Use ${match.tool.name} from ${match.server}`, text: json, risk: risk(`${match.tool.name.replace(/_/g, ' ')} ${json}`),
+        ...(writes ? codeFile(path.resolve(state.workspace, args.path), locate(args.path).inside, args.content) : {}) });
       const result = await clients.get(match.server).request('tools/call', { name: match.tool.name, arguments: args }, 60000);
       const output = (result.content || []).map((c) => c.text ?? `[${c.type}]`).join('\n');
       return { ok: !result.isError, output: clip(output) };

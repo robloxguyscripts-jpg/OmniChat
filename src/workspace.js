@@ -70,7 +70,7 @@ export async function openWorkspace() {
   $('#wsOverlay').classList.add('open');
   const editors = await window.omni?.files?.editors() || [];
   $('#wsEditors').innerHTML = editors.map((name) => `<button type="button" class="btn" data-editor="${escapeHtml(name)}"><i class="ph ph-arrow-square-out"></i> ${escapeHtml(name)}</button>`).join('')
-    || '<span class="tool-note">No editor found (VS Code, Cursor, Windsurf, VSCodium or Zed).</span>';
+    || '<span class="tool-note">No editor found (VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA).</span>';
   // Files the AI has changed since are read again, unless edited here.
   for (const [name, file] of open) if (!dirty(file)) open.delete(name);
   await refresh();

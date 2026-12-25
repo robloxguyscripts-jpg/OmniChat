@@ -140,6 +140,11 @@ app.whenReady().then(async () => {
     check('an MCP delete tool asks, marked high risk', !(await call('calc__delete_all', {})).ok && seen.risk.level === 'high');
     answer = true;
 
+    const space2 = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'workspace.js') : '../workspace');
+    const idea = path.join('P', 'JetBrains', 'IntelliJ IDEA 2026.2', 'bin', 'idea64.exe');
+    const ides = space2.editors({ platform: 'win32', env: { ProgramFiles: 'P' }, exists: (f) => f === idea, read: () => ['IntelliJ IDEA 2026.2'] });
+    check('IntelliJ IDEA is found', ides.length === 1 && ides[0].command === idea || ides);
+
     // The workspace panel reads and writes inside the workspace only.
     const space = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'workspace.js') : '../workspace');
     const dir = fs.mkdtempSync(path.join(root, 'ws-'));

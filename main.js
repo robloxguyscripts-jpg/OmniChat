@@ -114,7 +114,8 @@ function signInWithBrowser() {
 }
 let tray = null;
 let quitting = false;
-let keepInTray = false;
+let onClose = 'ask'; // 'ask', 'tray' or 'quit'
+let closeAsked = false;
 const isMac = process.platform === 'darwin';
 const isLinux = process.platform === 'linux';
 // Win+Space cannot be taken from Windows, so it uses Alt+Space there. macOS and
@@ -157,6 +158,12 @@ async function askSelection() {
     capturing = false;
   }
 }
+
+const runningNote = () => {
+  const folder = path.join(app.getPath('appData'), 'omnichat');
+  fs.mkdirSync(folder, { recursive: true });
+  return path.join(folder, `running-${app.getVersion()}.txt`);
+};
 
 function createTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'assets/icon.png')).resize({ width: 16, height: 16 });
@@ -330,10 +337,14 @@ function createWindow() {
   contents.on('did-finish-load', sendState);
   mainWindow.on('close', (event) => {
     saveLogin();
-    if (keepInTray && tray && !quitting) {
-      event.preventDefault();
-      mainWindow.hide();
-    }
+    if (quitting || !tray || onClose === 'quit') return;
+    event.preventDefault();
+    if (onClose === 'tray') return mainWindow.hide();
+    // Closing again while the question is up quits, in case the page is stuck.
+    if (closeAsked) return setImmediate(() => app.quit());
+    closeAsked = true;
+    showWindow();
+    mainWindow.webContents.send('app:closing');
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => {
@@ -378,6 +389,33 @@ handleWindowControl('window:toggle-pin', (win) => {
   return win.isAlwaysOnTop();
 });
 handleWindowControl('window:close', (win) => win.close());
+handleWindowControl('app:close-answer', (win, choice) => {
+  closeAsked = false;
+  if (choice === 'tray') win.hide();
+  else if (choice === 'quit') setImmediate(() => app.quit());
+});
+
+// A code file a tool wants to write is shown in the app, with Apply or Decline.
+let proposal = null;
+function propose(details) {
+  return new Promise((resolve) => {
+    proposal?.answer(false);
+    const id = crypto.randomUUID();
+    const answer = (yes) => {
+      if (proposal?.id !== id) return;
+      proposal = null;
+      mainWindow?.webContents.send('file:done');
+      resolve(yes);
+    };
+    proposal = { id, answer };
+    mainWindow.webContents.send('file:propose', { id, ...details.code });
+  });
+}
+handleWindowControl('file:answer', (_win, id, yes) => {
+  if (proposal?.id === id) proposal.answer(yes === true);
+});
+// Anything else is asked in its own window, as is everything while the app is out of sight.
+const askForTool = (details) => (details.code && mainWindow?.isVisible() && !mainWindow.isMinimized() ? propose(details) : askUser(details));
 handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('auth:browser', () => signInWithBrowser());
 
@@ -429,6 +467,7 @@ const stops = { agent: 0, code: 0 };
 let askOwner = null;
 function stop(owner) {
   stops[owner] += 1;
+  if (owner === 'agent') proposal?.answer(false);
   if (askOwner === owner) askWindow?.close();
   stopAll(owner);
 }
@@ -498,7 +537,7 @@ function getAgent() {
     home: path.join(app.getPath('documents'), 'OmniChat Workspace'),
     backups: path.join(app.getPath('userData'), 'replaced-files'),
     fetcher: guard(session.fromPartition('web-tools')),
-    ask: askUser,
+    ask: askForTool,
     openExternal: (url) => shell.openExternal(url),
     openPath: (file) => shell.openPath(file)
   });
@@ -611,8 +650,8 @@ handleWindowControl('update:install', installUpdate);
 
 ipcMain.handle('app:configure', (event, options) => {
   if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;
-  // Many Linux desktops show no tray, which would leave a hidden window unreachable.
-  keepInTray = !isLinux && options?.keepInTray === true;
+  // A hidden window comes back on opening OmniChat again, even with no tray shown.
+  onClose = ['tray', 'quit'].includes(options?.onClose) ? options.onClose : 'ask';
   globalShortcut.unregisterAll();
   let hotkeyOk = false;
   if (options?.hotkey === true) {
@@ -661,6 +700,14 @@ if (!app.requestSingleInstanceLock()) {
     } catch (error) {
       console.warn('No shortcut', error.message);
     }
+    // The portable exe reads this to open the running copy without unpacking again.
+    if (process.env.PORTABLE_EXECUTABLE_FILE) {
+      try {
+        fs.writeFileSync(runningNote(), Buffer.from(process.execPath, 'utf16le'));
+      } catch (error) {
+        console.warn(error.message);
+      }
+    }
     try {
       createTray();
     } catch (error) {
@@ -674,6 +721,7 @@ if (!app.requestSingleInstanceLock()) {
     agent?.close();
     localModels?.stop();
     tray?.destroy();
+    if (process.env.PORTABLE_EXECUTABLE_FILE) fs.rmSync(runningNote(), { force: true });
     saveLogin();
     server?.close();
   });

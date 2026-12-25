@@ -143,8 +143,11 @@ async function changeAgent(change) {
 
 /* ---------- native options ---------- */
 
+// "Keep running in the tray" from earlier versions carries over.
+const onClose = () => app.prefs.onClose || (app.prefs.keepInTray ? 'tray' : 'ask');
+
 async function applyNative() {
-  const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, keepInTray: app.prefs.keepInTray, ask: app.prefs.askHotkey });
+  const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, onClose: onClose(), ask: app.prefs.askHotkey });
   if ((app.prefs.hotkey && result && !result.hotkeyOk) || (app.prefs.askHotkey && result && !result.askOk)) app.toast('A global shortcut is taken by another program.');
 }
 
