@@ -6,9 +6,9 @@ A desktop AI chat client for Windows, macOS and Linux, built with Electron. Star
 
 ## Demo
 
-[![OmniChat feature showcase](docs/showcase.gif)](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@28a5457/docs/omnichat-showcase.mp4)
+[![OmniChat feature showcase](docs/showcase.gif)](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@048b6dc/docs/omnichat-showcase.mp4)
 
-*30-second animated showcase (screens are illustrative). The preview is silent: click for the [full video with sound](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@28a5457/docs/omnichat-showcase.mp4).*
+*30-second animated showcase (screens are illustrative). The preview is silent: click for the [full video with sound](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@048b6dc/docs/omnichat-showcase.mp4).*
 
 ![OmniChat with the model menu open](docs/screenshot.png)
 
