@@ -248,7 +248,8 @@ async function run(win) {
   await js(`$('#toolBtn').click();await wait(200);$('[data-tool="tools"]').click();await wait(300);$('[data-mode="review"]').click();await wait(600);$('#toolClose').click();$('#newChatBtn').click();`);
   await js(`window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Made it.':'<tool_call>{"name":"write_file","arguments":{"path":"undo.txt","content":"temporary"}}</tool_call>';return (async function*(){yield{text:reply}})()};`);
   await send('make undo.txt');
-  await wait(3500);
+  // The Allow window takes longer on some machines, so the button is waited for.
+  await js(`for(let i=0;i<60 && !$('[data-action="undo"]');i+=1) await wait(250);`);
   const undoFile = path.join(T, 'OmniChat Workspace', 'undo.txt');
   check('an Undo button is shown', fs.existsSync(undoFile) && await js(`return !!$('[data-action="undo"]')`) === true);
   await shot('undo');
@@ -357,7 +358,8 @@ async function run(win) {
   // The release notes show once after an update, and not on a new install.
   await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/releases/tags/')?Promise.resolve(new Response(JSON.stringify({body:'**New**\\n- A shiny thing\\n\\n**Getting it**\\n- not shown'}))):real(u,o);const {showWhatsNew}=await import('/src/whats-new.js');window.seenTest={seenVersion:''};await showWhatsNew(window.seenTest,()=>{},false);window.newAfterInstall=$('#newsOverlay').classList.contains('open');window.seenTest={seenVersion:'1.0.0'};await showWhatsNew(window.seenTest,()=>{},true);await wait(600);`);
   check('a new install is not shown release notes', await js(`return window.newAfterInstall===false`));
-  check('an update shows its release notes', await js(`const t=$('#newsBody').innerText;return ($('#newsOverlay').classList.contains('open') && t.includes('A shiny thing') && !t.includes('not shown') && !!window.seenTest.seenVersion) || t`));
+  // textContent, since a hidden test window may not have finished fading in.
+  check('an update shows its release notes', await js(`const t=$('#newsBody').textContent, o=$('#newsOverlay').classList.contains('open');return (o && t.includes('A shiny thing') && !t.includes('not shown') && window.seenTest.seenVersion!=='1.0.0') || {open:o,text:t,seen:window.seenTest.seenVersion,version:await window.omni.version()}`));
   await shot('whats-new');
   await js(`$('#newsOkay').click();await wait(400);const {showWhatsNew}=await import('/src/whats-new.js');await showWhatsNew(window.seenTest,()=>{},true);`);
   check('and only once', await js(`return !$('#newsOverlay').classList.contains('open')`));
