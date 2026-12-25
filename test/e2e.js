@@ -7,11 +7,27 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-e2e-'));
 let failed = 0;
 fs.rmSync(path.join(T, 'ud'), { recursive: true, force: true });
 app.setPath('userData', path.join(T, 'ud'));
+// Tools work in a throwaway Documents folder; approvals are clicked here.
+app.setPath('documents', T);
+let approve = true;
+const approvals = [];
+let main = null;
 BrowserWindow.prototype.show = function () {};
 const errors = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 app.on('browser-window-created', (_e, win) => {
   const wc = win.webContents;
+  if (main) {
+    wc.once('did-finish-load', async () => {
+      await wait(1200);
+      if (win.isDestroyed()) return;
+      approvals.push(await wc.executeJavaScript('document.body.innerText'));
+      if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, 'approval.png'), (await wc.capturePage()).toPNG());
+      wc.executeJavaScript(`document.getElementById('${approve ? 'allow' : 'deny'}').click()`);
+    });
+    return;
+  }
+  main = win;
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') errors.push(e.message.slice(0, 200)); });
   wc.once('did-finish-load', () => fixtures().then(() => run(win)).catch((e) => { failed += 1; console.log('HARNESS FAIL', e.message); }).finally(() => { console.log('CONSOLE', JSON.stringify(errors, null, 1)); app.exit(failed ? 1 : 0); }));
 });
@@ -113,6 +129,40 @@ async function run(win) {
   await js(stub);
   await js(`$('#toolBtn').click();await wait(300);$('[data-tool="app"]').click();await wait(600);`); await shot('em-toolbox'); await js(`$('#toolClose').click();$('#settingsBtn').click();`); await shot('settings');
   await js(`$('#settingsClose').click();$('#drawerBtn').click();`); await shot('drawer');
+  // Tool use end to end: the model asks, the user allows, the app does it.
+  await js(`$('#toolClose').click();$('#drawerClose')?.click();window.puter={ai:{chat:async(m)=>{window.sent=m;const last=m.at(-1).content;const reply=last.startsWith('Result of')?'Done: the note is saved.':'Saving it now. <tool_call>{"name":"write_file","arguments":{"path":"note.txt","content":"written by a tool"}}</tool_call>';return (async function*(){for(const c of reply.match(/.{1,7}/gs))yield{text:c}})()}},auth:{isSignedIn:()=>true}};$('#newChatBtn')?.click();`);
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'n',ctrlKey:true,bubbles:true}));await wait(600);`);
+  check('rotating greeting', await js(`const a=$('.greeting').innerText;await wait(5200);return $('.greeting').innerText!==a || a`));
+  await shot('home');
+  check('splash gone', await js(`return getComputedStyle($('#splash')).visibility==='hidden' || getComputedStyle($('#splash')).opacity`));
+  check('tools default to asking', await js(`return $('#agentLabel').textContent==='Tools: Ask first' || $('#agentLabel').textContent`));
+  await send('write a note');
+  await wait(3500);
+  const note = path.join(T, 'OmniChat Workspace', 'note.txt');
+  check('tool writes the file after approval', fs.existsSync(note) && fs.readFileSync(note, 'utf8') === 'written by a tool' || approvals);
+  check('approval shows the change', /note\.txt/.test(approvals[0]) && /\+ written by a tool/.test(approvals[0]) || approvals);
+  check('tool step and answer shown', await js(`const m=$$('.message.assistant').at(-1);return !!m.querySelector('.tool-step .ph-check') && m.innerText.includes('Done: the note is saved.') && !m.innerText.includes('tool_call') || m.innerText`));
+  check('tools are offered to the model', await js(`return window.sent[0].role==='system' && window.sent[0].content.includes('web_search') || window.sent[0].content`));
+  await shot('tool-chat');
+  fs.rmSync(note, { force: true });
+  approve = false;
+  await send('write it again');
+  await wait(3500);
+  check('denied tool does nothing', !fs.existsSync(note) && await js(`return !!$$('.message.assistant').at(-1).querySelector('.tool-step.failed')`) === true);
+  // A command request shows how risky it is. The answer is no, so nothing runs.
+  fs.writeFileSync(path.join(T, 'OmniChat Workspace', 'old.txt'), 'keep me');
+  await js(`window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Left alone.':'<tool_call>{"name":"run_command","arguments":{"command":"rm old.txt"}}</tool_call>';return (async function*(){yield{text:reply}})()};`);
+  await send('delete old.txt');
+  await wait(3500);
+  check('risk badge on a delete', /High risk/.test(approvals.at(-1)) && /Deletes 1 file/.test(approvals.at(-1)) && /old\.txt\s*7 B/.test(approvals.at(-1)) || approvals.at(-1));
+  check('the file is still there', fs.existsSync(path.join(T, 'OmniChat Workspace', 'old.txt')));
+  await js(`$('#agentBtn').click();await wait(700);`);
+  check('tools tab lists modes', await js(`return $$('#toolBody [data-mode]').length===5 || $('#toolBody').innerText`));
+  await shot('tools-tab');
+  await js(`$('[data-mode="off"]').click();await wait(600);`);
+  check('tools can be turned off', await js(`return $('#agentLabel').textContent==='Tools: Off' || $('#agentLabel').textContent`));
+  await js(`$('#toolClose').click();`);
+
   if (process.platform !== 'linux') {
     win.close();
     await wait(800);

@@ -12,6 +12,11 @@
   <link rel="stylesheet" href="/src/styles.css">
 </head>
 <body>
+  <div class="splash" id="splash" aria-hidden="true">
+    <div class="splash-orbit"><i class="ph ph-chat-circle-dots"></i><i class="ph ph-code"></i><i class="ph ph-lightning"></i><i class="ph ph-globe"></i></div>
+    <i class="ph-fill ph-sparkle splash-mark"></i>
+    <strong>OmniChat</strong>
+  </div>
   <header class="titlebar">
     <div class="titlebar-left">
       <button class="icon-btn no-drag" id="sidebarToggle" title="Toggle sidebar (Ctrl+B)"><i class="ph ph-sidebar-simple"></i></button>
@@ -35,6 +40,7 @@
     </div>
     <div class="title-tools no-drag">
       <button class="tool-btn" id="updateBtn" title="Check for updates"><i class="ph ph-arrows-clockwise"></i><span>Update</span></button>
+      <button class="tool-btn no-drag spot" id="agentBtn" title="Tools the model can use (MCP)"><i class="ph ph-plugs-connected"></i><span id="agentLabel">Tools</span></button>
       <button class="icon-btn" id="toolBtn" title="Toolbox: prompts, backup, ranking, app"><i class="ph ph-toolbox"></i></button>
       <button class="icon-btn" id="canvasBtn" title="Live Canvas (Ctrl+\)"><i class="ph ph-frame-corners"></i></button>
       <button class="icon-btn" id="drawerBtn" title="Customize"><i class="ph ph-sliders-horizontal"></i></button>
@@ -151,7 +157,7 @@
       <div class="modal-head">
         <div>
           <h2>API key vault</h2>
-          <p>Optional. Free models work without any of these. Keys are stored unencrypted in this app's local storage on this PC.</p>
+          <p>Optional. Free models work without any of these. Keys are encrypted on this computer with the system keychain. On Linux without a keyring they are stored as plain text.</p>
         </div>
         <button type="button" class="icon-btn" id="settingsClose" title="Close"><i class="ph ph-x"></i></button>
       </div>
@@ -202,11 +208,11 @@
   <div class="overlay" id="toolOverlay">
     <div class="modal toolbox" role="dialog" aria-label="Toolbox">
       <div class="modal-head">
-        <div><h2><i class="ph-fill ph-toolbox"></i>Toolbox</h2><p>Prompts, backups, model ranking and app options.</p></div>
+        <div><h2><i class="ph-fill ph-toolbox"></i>Toolbox</h2><p>Prompts, tools, backups, model ranking and app options.</p></div>
         <button type="button" class="icon-btn" id="toolClose" title="Close"><i class="ph ph-x"></i></button>
       </div>
       <div class="modal-tabs"><div class="segmented" id="toolTabs" role="tablist"><span class="thumb"></span>
-        <button type="button" data-tool="prompts"><i class="ph ph-lightning"></i>Prompts</button><button type="button" data-tool="backup"><i class="ph ph-floppy-disk"></i>Backup</button><button type="button" data-tool="ranking"><i class="ph ph-trophy"></i>Ranking</button><button type="button" data-tool="app"><i class="ph ph-app-window"></i>App</button>
+        <button type="button" data-tool="prompts"><i class="ph ph-lightning"></i>Prompts</button><button type="button" data-tool="tools"><i class="ph ph-plugs-connected"></i>Tools</button><button type="button" data-tool="backup"><i class="ph ph-floppy-disk"></i>Backup</button><button type="button" data-tool="ranking"><i class="ph ph-trophy"></i>Ranking</button><button type="button" data-tool="app"><i class="ph ph-app-window"></i>App</button>
       </div></div>
       <div class="modal-body" id="toolBody"></div>
     </div>

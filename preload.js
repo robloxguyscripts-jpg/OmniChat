@@ -12,6 +12,17 @@ contextBridge.exposeInMainWorld('omni', {
   configure: (options) => ipcRenderer.invoke('app:configure', options),
   signInWithBrowser: () => ipcRenderer.invoke('auth:browser'),
   onAuthPopup: (callback) => { ipcRenderer.on('auth:popup', () => callback()); },
+  vault: {
+    seal: (text) => ipcRenderer.sendSync('vault:seal', text),
+    open: (value) => ipcRenderer.sendSync('vault:open', value)
+  },
+  agent: {
+    info: () => ipcRenderer.invoke('agent:info'),
+    list: () => ipcRenderer.invoke('agent:list'),
+    call: (name, args) => ipcRenderer.invoke('agent:call', name, args),
+    set: (change) => ipcRenderer.invoke('agent:set', change),
+    pickWorkspace: () => ipcRenderer.invoke('agent:workspace')
+  },
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (callback) => { ipcRenderer.on('update:progress', (_event, percent) => callback(Number(percent))); },
   onMaximizeChange: (callback) => {

@@ -6,12 +6,16 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const updater = require('./updater');
 const shortcuts = require('./shortcuts');
+const { createAgent } = require('./agent');
+const vault = require('./vault');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
 // real web origin. The port is fixed because localStorage is keyed by origin.
 const PORT = 47615;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+// Without this, a run from source shows Electron's own icon.
+const ICON = path.join(__dirname, 'assets/icon.png');
 
 const ROUTES = {
   '/': 'index.html',
@@ -29,6 +33,7 @@ const ROUTES = {
   '/src/catalog.js': 'src/catalog.js',
   '/src/extras.js': 'src/extras.js',
   '/src/documents.js': 'src/documents.js',
+  '/src/tools.js': 'src/tools.js',
   '/vendor/pdf.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',
   '/vendor/pdf.worker.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   '/vendor/mammoth.js': 'node_modules/mammoth/mammoth.browser.min.js',
@@ -215,6 +220,7 @@ function createWindow() {
     ...(isMac ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 15 } } : { frame: false }),
     backgroundColor: '#090A0D',
     title: 'OmniChat',
+    icon: ICON,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -295,10 +301,10 @@ function restrictPermissions() {
 }
 
 function handleWindowControl(channel, action) {
-  ipcMain.handle(channel, (event) => {
+  ipcMain.handle(channel, (event, ...args) => {
     // Only the app's own top frame may drive the window (not popups or previews).
     if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;
-    return action(mainWindow);
+    return action(mainWindow, ...args);
   });
 }
 
@@ -314,7 +320,79 @@ handleWindowControl('window:toggle-pin', (win) => {
 });
 handleWindowControl('window:close', (win) => win.close());
 handleWindowControl('app:version', () => app.getVersion());
-handleWindowControl('auth:browser', signInWithBrowser);
+handleWindowControl('auth:browser', () => signInWithBrowser());
+
+// Key encryption for the app's own page. Answered in step, as saving is.
+for (const [channel, action] of [['vault:seal', vault.seal], ['vault:open', vault.open]]) {
+  ipcMain.on(channel, (event, value) => {
+    const own = !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame;
+    event.returnValue = own ? action(String(value)) : null;
+  });
+}
+
+// Questions are asked one at a time, in a window the page cannot reach.
+let asking = Promise.resolve();
+// Values come from the page, so only plain colours and numbers are accepted.
+async function appTheme() {
+  try {
+    const [accent, rgb, t, still] = await mainWindow.webContents.executeJavaScript(
+      "(() => { const r = document.documentElement; const v = (n) => r.style.getPropertyValue(n).trim(); return [v('--accent'), v('--accent-rgb'), v('--t'), r.classList.contains('reduce-motion')]; })()");
+    if (!/^#[0-9a-f]{6}$/i.test(accent) || !/^[\d, ]{5,15}$/.test(rgb)) return null;
+    return { accent, rgb, t: String(Number(t) || 1), still: still === true };
+  } catch {
+    return null;
+  }
+}
+
+function askUser(details) {
+  const next = asking.then(() => appTheme()).then((theme) => new Promise((resolve) => {
+    if (!mainWindow) return resolve(false);
+    const win = new BrowserWindow({
+      parent: mainWindow, modal: !isMac, width: 640, height: 460, title: 'OmniChat approval', icon: ICON,
+      backgroundColor: '#090A0D', autoHideMenuBar: true, frame: false, minimizable: false, maximizable: false, show: false,
+      webPreferences: { preload: path.join(__dirname, 'approve-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    let allowed = false;
+    win.webContents.ipc.handle('approval:details', () => ({ ...details, theme }));
+    win.webContents.ipc.on('approval:answer', (_event, answer) => {
+      allowed = answer === true;
+      win.close();
+    });
+    win.once('ready-to-show', () => { showWindow(); win.show(); });
+    win.once('closed', () => resolve(allowed));
+    win.loadFile(path.join(__dirname, 'approve.html'));
+  }));
+  asking = next.catch(() => {});
+  return next;
+}
+
+let agent = null;
+function getAgent() {
+  agent ||= createAgent({
+    file: path.join(app.getPath('userData'), 'agent.json'),
+    home: path.join(app.getPath('documents'), 'OmniChat Workspace'),
+    backups: path.join(app.getPath('userData'), 'replaced-files'),
+    fetcher: (url, options) => net.fetch(url, options),
+    ask: askUser,
+    openExternal: (url) => shell.openExternal(url),
+    openPath: (file) => shell.openPath(file)
+  });
+  return agent;
+}
+handleWindowControl('agent:info', () => getAgent().info());
+handleWindowControl('agent:list', () => getAgent().list());
+handleWindowControl('agent:call', (_win, name, args) => getAgent().call(String(name), args));
+handleWindowControl('agent:set', async (_win, change) => {
+  try {
+    return await getAgent().set({ mode: change?.mode, servers: change?.servers });
+  } catch (error) {
+    return { ...getAgent().info(), error: error.message };
+  }
+});
+handleWindowControl('agent:workspace', async (win) => {
+  const picked = await dialog.showOpenDialog(win, { title: 'Workspace folder for tools', properties: ['openDirectory', 'createDirectory'] });
+  return picked.canceled ? getAgent().info() : getAgent().set({ workspace: picked.filePaths[0] });
+});
 
 let updating = false;
 async function installUpdate(win) {
@@ -374,6 +452,8 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     restrictPermissions();
+    // macOS takes its Dock icon from the app bundle, which a source run lacks.
+    if (isMac && !app.isPackaged) app.dock.setIcon(ICON);
     createWindow();
     // Every start repoints the shortcuts, so they follow updates and a newer
     // copy that was downloaded by hand.
@@ -396,6 +476,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    agent?.close();
     tray?.destroy();
     saveLogin();
     server?.close();

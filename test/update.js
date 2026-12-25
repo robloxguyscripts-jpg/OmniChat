@@ -82,6 +82,8 @@ async function main() {
   // An attached debugger would keep the old process from exiting.
   node.close();
 
+  // A key as an older version would have left it.
+  await page(`localStorage.setItem('omnichat.settings', JSON.stringify({ geminiKey: 'test-key-update' }))`);
   const first = await page('performance.timeOrigin');
   await page(`document.querySelector('#updateBtn').click()`);
   console.log('clicked Update');
@@ -116,6 +118,12 @@ async function main() {
   const leftovers = fs.readdirSync(path.dirname(APP)).filter((f) => /\.(update|previous)$|^\.omnichat-update-/.test(f));
   if (leftovers.length) throw new Error(`left behind: ${leftovers}`);
   console.log('PASS replaced');
+  const saved = await again(`JSON.parse(localStorage.getItem('omnichat.settings')).geminiKey`);
+  const shown = await again(`document.querySelector('#settingsBtn').click(); document.querySelector('#settingsForm').elements.geminiKey.value`);
+  if (shown !== 'test-key-update') throw new Error('the key was lost in the update');
+  if (saved.startsWith('enc:v1:')) console.log('PASS key encrypted after the update');
+  else if (kind === 'mac') throw new Error('the key is still plain text');
+  else console.log('PASS key kept (no keyring here)');
 }
 
 // What is running and listening, for when the new build does not show up.

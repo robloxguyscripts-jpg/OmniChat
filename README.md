@@ -41,6 +41,14 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Command palette** (`Ctrl+K`): switch models and run any action from the keyboard
 - **Retry with** another model on any reply; a failed reply offers a cheaper one
 
+### Tools (MCP)
+- **Works with every model,** including the free Puter ones: web search and page reading, files in a workspace folder (`Documents/OmniChat Workspace` unless you pick another), commands, opening apps
+- **Searches by itself** when a question needs current information
+- **Add MCP servers** in the usual `mcpServers` format (stdio servers)
+- **Permissions:** Ask first (default), Auto, Full access, Read only or Off. Each file change is shown as a diff before you allow it
+- Each command request carries a risk badge. For deletes, OmniChat lists the files that would go, with counts and sizes, and grades it **medium** (rebuildable, like `node_modules` or logs), **high** or **critical** (outside the workspace, the whole workspace, git history or over 100 files). It is a guide, so still read what you allow
+- Deleting is allowed in every mode except Read only. In **Full access** it happens without asking, and deleted files may not be recoverable. Formatting or wiping a drive is always refused
+
 ### Arena
 - **Compare** two models side by side on one prompt
 - **Vote** for the better answer and build your own model ranking
@@ -167,6 +175,9 @@ OmniChat/
   preload.js         window controls over IPC
   updater.js         self-update for all platforms
   shortcuts.js       desktop and menu shortcuts
+  agent.js           model tools, permissions and MCP
+  vault.js           API key encryption
+  approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
   src/
     app.js           UI state, chats, streaming, events
@@ -189,7 +200,7 @@ OmniChat/
 
 ## Privacy and limitations
 
-- Chats, settings and API keys are stored on your PC. Keys are **unencrypted**, and the Puter.js script runs in the same page, so use keys with spending limits.
+- Chats, settings and API keys are stored on your PC. API keys are **encrypted** with Windows DPAPI, the macOS Keychain or the Linux keyring, and keys saved by an older version are encrypted on the first start. Linux without a keyring stores them as plain text. macOS may ask for Keychain access again after an update, because the builds are not signed with a developer certificate. The Puter.js script runs in the same page as the app, so still use keys with spending limits.
 - Prompts and attachments are sent to the provider that serves the selected model.
 - Reply costs are estimates from text length and list prices, not Puter's billing.
 - At startup the app asks GitHub for the latest release; you can turn that off under Toolbox, App.

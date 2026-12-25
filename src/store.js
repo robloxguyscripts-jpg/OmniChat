@@ -73,7 +73,41 @@ export const loadChats = () => {
   return Array.isArray(chats) ? chats : [];
 };
 export const saveChats = (chats) => write(KEYS.chats, chats);
-export const loadSettings = () => ({ ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) });
-export const saveSettings = (settings) => write(KEYS.settings, settings);
+// API keys are encrypted on disk (see vault.js) and plain only in memory.
+const SECRETS = ['geminiKey', 'openrouterKey', 'groqKey', 'customKey'];
+// Keys that could not be decrypted are kept as stored, never overwritten.
+const locked = {};
+export const lockedKeys = () => Object.keys(locked);
+
+export function loadSettings() {
+  const settings = { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) };
+  let plain = false;
+  for (const name of SECRETS) {
+    const value = String(settings[name] || '');
+    if (value.startsWith('enc:v1:')) {
+      const opened = window.omni?.vault?.open(value);
+      if (typeof opened !== 'string') locked[name] = value;
+      settings[name] = opened || '';
+    } else if (value) {
+      plain = true;
+    }
+  }
+  // Keys left in plain text by an older version are encrypted right away.
+  if (plain) saveSettings(settings);
+  return settings;
+}
+
+export function saveSettings(settings) {
+  const stored = { ...settings };
+  for (const name of SECRETS) {
+    if (stored[name]) {
+      stored[name] = window.omni?.vault?.seal(stored[name]) || stored[name];
+      delete locked[name];
+    } else if (locked[name]) {
+      stored[name] = locked[name];
+    }
+  }
+  return write(KEYS.settings, stored);
+}
 export const loadPrefs = () => ({ ...DEFAULT_PREFS, ...read(KEYS.prefs, {}) });
 export const savePrefs = (prefs) => write(KEYS.prefs, prefs);

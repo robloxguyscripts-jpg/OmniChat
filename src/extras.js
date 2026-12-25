@@ -36,6 +36,8 @@ function renderTool() {
         <textarea name="text" rows="3" placeholder="The prompt text" required></textarea>
         <button class="btn primary"><i class="ph-bold ph-plus"></i> Save prompt</button>
       </form>`;
+  } else if (tab === 'tools') {
+    renderAgent();
   } else if (tab === 'backup') {
     body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-download-simple"></i>Export</strong><span>All chats, prompts, rankings and preferences in one file.</span>
         <label class="check"><input type="checkbox" id="backupKeys">Include my API keys (saved as readable text)</label>
@@ -78,6 +80,47 @@ async function listMicrophones() {
   devices.forEach((d, i) => select.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId)));
   select.value = app.prefs.mic;
   if (select.value !== app.prefs.mic) select.value = '';
+}
+
+/* ---------- tools (MCP) ---------- */
+
+const MODES = [
+  ['review', 'Ask first', 'ph-shield-check', 'Searches and reads by itself. Shows every file change, command and app for you to allow.'],
+  ['auto', 'Auto', 'ph-lightning', 'Also writes files in the workspace without asking. Commands and apps still ask.'],
+  ['full', 'Full access', 'ph-warning', 'Never asks, even to delete. A web page the model reads could trick it into running something.'],
+  ['read', 'Read only', 'ph-eye', 'Web search and reading files. Nothing is changed.'],
+  ['off', 'Off', 'ph-prohibit', 'Plain chat without tools.']
+];
+
+export async function showAgentMode(info) {
+  const state = info || await window.omni?.agent?.info();
+  if (!state) return;
+  const [, label] = MODES.find(([id]) => id === state.mode);
+  $('#agentLabel').textContent = `Tools: ${label}`;
+  $('#agentBtn').classList.toggle('active', state.mode !== 'off');
+}
+
+async function renderAgent() {
+  const body = $('#toolBody');
+  const state = await window.omni?.agent?.info();
+  if (tab !== 'tools' || !state) return;
+  body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-shield-check"></i>Permissions</strong>
+      ${MODES.map(([id, label, icon, note]) => `<button type="button" class="mode${state.mode === id ? ' selected' : ''}" data-mode="${id}"><i class="${state.mode === id ? 'ph-fill' : 'ph'} ${icon}"></i><span><b>${label}</b><small>${note}</small></span></button>`).join('')}
+      <span>Deleting is allowed except in Read only. Formatting a drive is always refused.</span></div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-folder-open"></i>Workspace</strong><span>${escapeHtml(state.workspace)}</span>
+      <button class="btn" data-workspace><i class="ph ph-folder-open"></i> Choose folder</button></div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-plugs-connected"></i>MCP servers</strong><span>Web search, files, commands and apps are built in. Add more in the usual mcpServers format.</span>
+      <textarea id="mcpServers" rows="6" spellcheck="false" placeholder='{"mcpServers": {"name": {"command": "npx", "args": ["-y", "package"]}}}'>${escapeHtml(state.servers)}</textarea>
+      <button class="btn primary" data-servers><i class="ph ph-floppy-disk"></i> Save servers</button></div>`;
+}
+
+async function changeAgent(change) {
+  const state = change ? await window.omni.agent.set(change) : await window.omni.agent.pickWorkspace();
+  if (!state) return;
+  if (state.error) return app.toast(`Not saved: ${state.error}`);
+  showAgentMode(state);
+  if (change?.servers !== undefined) app.toast(state.servers === change.servers ? 'Servers saved' : 'Not saved');
+  renderAgent();
 }
 
 /* ---------- native options ---------- */
@@ -264,6 +307,14 @@ export async function initExtras(hooks) {
   });
 
   $('#toolBtn').addEventListener('click', () => openToolbox());
+  $('#agentBtn').addEventListener('click', () => openToolbox('tools'));
+  $('#toolBody').addEventListener('click', (event) => {
+    const mode = event.target.closest('[data-mode]');
+    if (mode) changeAgent({ mode: mode.dataset.mode });
+    else if (event.target.closest('[data-workspace]')) changeAgent();
+    else if (event.target.closest('[data-servers]')) changeAgent({ servers: $('#mcpServers').value });
+  });
+  showAgentMode();
   $('#toolClose').addEventListener('click', app.closeOverlays);
   $('#toolOverlay').addEventListener('pointerdown', (event) => {
     if (event.target === event.currentTarget) app.closeOverlays();

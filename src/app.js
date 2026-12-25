@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { availableTools, toolPrompt, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts } from './providers.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
@@ -28,6 +29,7 @@ const MAX_ATTACHMENTS = 6;
 
 let chats = store.loadChats();
 let settings = store.loadSettings();
+if (store.lockedKeys().length) setTimeout(() => toast('A saved API key could not be decrypted. Enter it again in Settings.'), 1500);
 const prefs = store.loadPrefs();
 let activeId = chats.some((c) => c.id === prefs.activeChatId) ? prefs.activeChatId : null;
 const streams = new Map(); // messageId -> { chatId, controller, shown }
@@ -324,7 +326,9 @@ function messageMarkup(message) {
 
   const streaming = streams.has(message.id);
   let body;
-  if (streaming && !message.content) {
+  if (!streaming && !message.content && message.tools?.length) {
+    body = '';
+  } else if (streaming && !message.content) {
     body = '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span><span></span><span></span></div><small class="waiting" role="status"></small>';
   } else {
     const text = streaming ? message.content.slice(0, streams.get(message.id).shown) : message.content;
@@ -336,7 +340,7 @@ function messageMarkup(message) {
   ].join('');
   const actions = streaming ? '' : `<div class="msg-actions">${message.content ? copyButton() : ''}${action('regenerate', 'ph-arrows-clockwise', 'Regenerate')}${action('retry-with', 'ph-shuffle', 'Retry with')}${action('fork', 'ph-git-fork', 'Branch')}${voteButton(message)}${message.cost === undefined ? '' : `<span class="cost" title="Estimated from text length and list price">≈$${message.cost < 0.01 ? message.cost.toFixed(4) : message.cost.toFixed(2)}</span>`}</div>`;
   const meta = message.arena ? `<div class="msg-meta">${escapeHtml(message.model || '')}</div>` : '';
-  return `${meta}${body}${notes}${actions}`;
+  return `${meta}${toolChips(message.tools)}${body}${notes}${actions}`;
 }
 
 // After a failure, offer a cheaper free model.
@@ -408,13 +412,35 @@ function appendMessage(message, animate) {
   return el;
 }
 
+// The home screen greeting changes every few seconds.
+const GREETINGS = [
+  ['ph-hand-waving', "What's up?"],
+  ['ph-code', 'Hello, time to code?'],
+  ['ph-rocket-launch', 'What are we building today?'],
+  ['ph-bug', 'Got a bug to squash?'],
+  ['ph-lightbulb', 'Got an idea? Try it here.'],
+  ['ph-coffee', 'Grab a coffee. Ask away.']
+];
+let greeting = 0;
+const greetingMarkup = () => `<span class="greet"><i class="ph-fill ${GREETINGS[greeting][0]}"></i>${GREETINGS[greeting][1]}</span>`;
+setInterval(() => {
+  const title = document.querySelector('.greeting');
+  if (!title || document.hidden) return;
+  title.classList.add('leaving');
+  setTimeout(() => {
+    greeting = (greeting + 1) % GREETINGS.length;
+    title.innerHTML = greetingMarkup();
+    title.classList.remove('leaving');
+  }, 380 / prefs.speed);
+}, 4200);
+
 function renderThread() {
   const thread = $('#thread');
   const chat = activeChat();
   thread.replaceChildren();
   if (!chat || !chat.messages.length) {
     thread.innerHTML = `<div class="empty">
-      <h1 class="stagger" style="--i:0">What are you working on?</h1>
+      <h1 class="greeting stagger" style="--i:0">${greetingMarkup()}</h1>
       <p class="stagger" style="--i:1">Type below, speak, or paste a screenshot with ${window.omni?.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+V.</p>
       <div class="suggestions">${SUGGESTIONS.map(([icon, title], i) => `<button class="stagger" style="--i:${i + 2}" data-suggestion="${i}"><i class="ph ${icon}"></i>${title}</button>`).join('')}</div>
     </div>`;
@@ -480,7 +506,7 @@ function historyFor(chat, reply, entry) {
   const hasLane = new Set(before.filter((m) => m.arena && (m.lane || 0) === lane && m.content).map((m) => m.arena));
   const history = before
     .filter((m) => m.role === 'user' || (m.content && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
-    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? stripThoughts(m.content) : m.content, m.files), images: vision ? m.images : undefined }))
+    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? stripThoughts(m.content) + toolMemory(m.tools) : m.content, m.files), images: vision ? m.images : undefined }))
     .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
   const system = [systemPrompt(), folder].filter(Boolean).join('\n\n');
@@ -517,20 +543,50 @@ async function run(chat, reply, entry) {
   };
 
   try {
-    await streamChat({
-      entry,
-      settings,
-      messages: historyFor(chat, reply, entry),
-      signal,
-      temperature: prefs.useTemperature ? prefs.temperature : undefined,
-      onText: (text) => {
-        if (signal.aborted) return;
-        reply.content += text;
-        persistSoon();
-        if (!frame) frame = requestAnimationFrame(reveal);
+    const messages = historyFor(chat, reply, entry);
+    // Arena only compares answers, so neither side gets to act.
+    const tools = reply.arena ? [] : await availableTools();
+    if (tools.length) {
+      if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
+      messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
+    }
+    for (let step = 0; ; step += 1) {
+      const before = reply.content ? `${reply.content}\n\n` : '';
+      let raw = '';
+      await streamChat({
+        entry,
+        settings,
+        messages,
+        signal,
+        temperature: prefs.useTemperature ? prefs.temperature : undefined,
+        onText: (text) => {
+          if (signal.aborted) return;
+          raw += text;
+          const visible = tools.length ? visibleText(raw) : raw;
+          if (visible) reply.content = before + visible;
+          persistSoon();
+          if (!frame) frame = requestAnimationFrame(reveal);
+        }
+      });
+      const call = tools.length && !signal.aborted ? parseCall(raw) : null;
+      if (!call) break;
+      if (step >= MAX_STEPS) {
+        reply.error = `Stopped after ${MAX_STEPS} tool steps. Ask it to continue.`;
+        break;
       }
-    });
-    if (!reply.content) reply.error = 'The model returned an empty response.';
+      const done = { name: call.name, summary: summarize(call) };
+      (reply.tools ||= []).push(done);
+      refreshFull(reply);
+      const result = call.broken
+        ? { ok: false, output: 'The tool call was not valid JSON. Send it again.' }
+        : await window.omni.agent.call(call.name, call.args);
+      Object.assign(done, { ok: result.ok, output: result.output.slice(0, 600) });
+      persist();
+      refreshFull(reply);
+      if (signal.aborted) throw new Error('Stopped');
+      messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) });
+    }
+    if (!reply.content && !reply.tools) reply.error = 'The model returned an empty response.';
     else if (entry.provider === 'puter') estimateCost(reply, entry, chat);
   } catch (error) {
     if (signal.aborted) {

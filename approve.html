@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src https://unpkg.com https://fonts.gstatic.com data:">
+  <title>OmniChat approval</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/fill/style.css">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body class="approval">
+  <header class="approval-bar">
+    <span class="brand-mark"></span><strong>OmniChat</strong><span class="spacer"></span>
+    <button class="icon-btn no-drag" id="close" title="Deny and close"><i class="ph ph-x"></i></button>
+  </header>
+  <main class="approval-body">
+    <div id="risk" class="risk" hidden><i></i><b></b><span></span></div>
+    <h1><i id="icon" class="ph-fill ph-shield-check"></i><span id="title"></span></h1>
+    <pre id="text"></pre>
+    <ul id="files" hidden></ul>
+    <pre id="diff" hidden></pre>
+  </main>
+  <footer class="approval-foot">
+    <button class="btn" id="deny"><i class="ph ph-x"></i> Deny</button>
+    <button class="btn primary" id="allow"><i class="ph ph-check"></i> Allow</button>
+  </footer>
+  <script src="src/approve.js"></script>
+</body>
+</html>

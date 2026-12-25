@@ -1,0 +1,450 @@
+'use strict';
+
+// Tools the model may use: web, files, commands, and MCP servers the user adds.
+// Permissions are decided here in the main process, never by the page.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const MODES = ['off', 'read', 'review', 'auto', 'full'];
+const DEFAULT_MODE = 'review';
+const LIMIT = 8000;
+const clip = (text) => (text.length > LIMIT ? `${text.slice(0, LIMIT)}\n[cut: ${text.length - LIMIT} more characters]` : text);
+
+// Formatting or wiping a whole drive is refused in every mode. Deleting files is
+// allowed wherever changes are, and the approval window marks it as high risk.
+const WIPES = /(^|[\s;&|({"'\\/])(mkfs(\.\w+)?|fdisk|diskpart|wipefs|format-volume|clear-disk|initialize-disk)(\.exe)?($|[\s;&|)}"'])|(^|[;&|]\s*)format(\.com)?\s+[a-z]:|\bdd\b[^;&|]*\bof=(\/dev\/|\\\\)/i;
+const wipesDrive = (command) => WIPES.test(command);
+
+// A rough guide to what a command can do, shown with the request. It reads the
+// text only, so anything it does not recognise counts as medium.
+const RISKS = [
+  ['high', 'Deletes files or data', /(^|[\s;&|({`'"\\/])(rm|rmdir|rd|del|erase|ri|unlink|shred|truncate)(\.exe)?($|[\s;&|)}'"])|\b(remove-item\w*|clear-content|clear-recyclebin|drop\s+(table|database)|delete|remove|destroy|wipe)\b|-delete\b|rmtree|rmSync|fs\.rm\b|os\.remove/i],
+  ['high', 'Runs code that is hidden or downloaded', /\s-e(nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{16,}|\binvoke-expression\b|\biex\b|frombase64string|\|\s*(ba|z)?sh\b/i],
+  ['high', 'Changes the system or ends programs', /\b(sudo|runas|shutdown|reboot|stop-computer|restart-computer|reg(\.exe)?\s+(add|delete)|set-executionpolicy|taskkill|stop-process|kill|pkill|chown)\b/i],
+  ['high', 'Throws away work in git', /\bgit\s+(clean|reset\s+--hard|checkout\s+--|push\b.*(--force|\s-f\b))/i],
+  ['medium', 'Installs or downloads something', /\b(install|curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|git\s+(clone|pull|push))\b/i],
+  ['medium', 'Changes files', />|\b(mv|move|move-item|cp|copy|copy-item|set-content|add-content|out-file|new-item|mkdir|chmod|git\s+(commit|merge|rebase))\b/i]
+];
+// Finds what a delete command points at, only by reading folder listings and
+// sizes. Anything it cannot follow is reported as unknown, never guessed.
+const DELETERS = /^(rm|rmdir|rd|del|erase|ri|remove-item|unlink|shred)(\.exe)?$/i;
+const REBUILDABLE = /(^|[\\/])(node_modules|dist|build|out|coverage|\.cache|cache|tmp|temp|__pycache__)([\\/]|$)|\.(log|tmp|pyc|bak)$/i;
+
+function deleteTargets(command) {
+  const targets = [];
+  let moved = false;
+  for (const segment of command.split(/&&|\|\||[;|\n&]/)) {
+    const words = [...segment.trim().matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+    if (!words.length) continue;
+    if (/^(cd|chdir|pushd|set-location|sl)$/i.test(words[0])) moved = true;
+    if (!DELETERS.test(words[0])) continue;
+    if (moved) return null;
+    const names = words.slice(1).filter((w) => !/^-|^\/[a-z](:\w*)?$/i.test(w)).flatMap((w) => w.split(',')).filter(Boolean);
+    if (!names.length || names.some((n) => /[$`()%{}<>]/.test(n))) return null;
+    targets.push(...names);
+  }
+  return targets.length ? targets : null;
+}
+
+// Counts files without following links; large trees stop at the cap.
+function measure(target, tally) {
+  if (tally.files >= 2000) return;
+  const stat = fs.lstatSync(target);
+  if (!stat.isDirectory()) {
+    tally.files += 1;
+    tally.bytes += stat.size;
+    return;
+  }
+  for (const name of fs.readdirSync(target)) {
+    if (name === '.git') tally.git = true;
+    try { measure(path.join(target, name), tally); } catch { /* unreadable */ }
+  }
+}
+
+const size = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
+
+function expand(name, workspace) {
+  const full = path.resolve(workspace, name.replace(/^~(?=$|[\\/])/, os.homedir()));
+  const last = path.basename(full);
+  if (!/[*?]/.test(last)) return /[*?]/.test(full) ? null : [full];
+  const folder = path.dirname(full);
+  if (/[*?]/.test(folder)) return null;
+  const pattern = new RegExp(`^${last.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
+  try {
+    return fs.readdirSync(folder).filter((n) => pattern.test(n)).map((n) => path.join(folder, n));
+  } catch {
+    return [];
+  }
+}
+
+function deleteRisk(command, workspace) {
+  const unknown = { level: 'high', reason: 'Deletes, and which files cannot be worked out. Read the command.', files: [] };
+  const names = deleteTargets(command);
+  if (!names) return unknown;
+  const inside = (full) => {
+    const from = path.relative(workspace, full);
+    return from !== '' && from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from);
+  };
+  const files = [];
+  let total = 0;
+  let important = 0;
+  let danger = '';
+  for (const name of names) {
+    const found = expand(name, workspace);
+    if (!found) return unknown;
+    if (!found.length) files.push({ path: name, note: 'matches nothing', missing: true });
+    for (const full of found) {
+      const tally = { files: 0, bytes: 0, git: path.basename(full) === '.git' };
+      let folder = false;
+      try {
+        folder = fs.lstatSync(full).isDirectory();
+        measure(full, tally);
+      } catch {
+        files.push({ path: full, note: 'does not exist', missing: true });
+        continue;
+      }
+      const shown = inside(full) ? path.relative(workspace, full) : full;
+      const count = folder ? `${tally.files >= 2000 ? '2000+' : tally.files} file${tally.files === 1 ? '' : 's'}, ` : '';
+      files.push({ path: shown, note: `${count}${size(tally.bytes)}`, folder });
+      total += tally.files;
+      if (!REBUILDABLE.test(inside(full) ? shown : full)) important += tally.files || 1;
+      if (path.resolve(full) === path.resolve(workspace)) danger ||= 'the whole workspace';
+      else if (path.dirname(full) === full || path.resolve(full) === os.homedir()) danger ||= 'a drive or your home folder';
+      else if (!inside(full)) danger ||= 'files outside the workspace';
+      if (tally.git) danger ||= 'git history';
+    }
+  }
+  if (files.length > 40) files.splice(40, files.length, { path: `and ${files.length - 40} more`, note: '' });
+  const counted = `${total >= 2000 ? '2000+' : total} file${total === 1 ? '' : 's'}`;
+  if (danger) return { level: 'critical', reason: `Deletes ${danger} (${counted})`, files };
+  if (important > 100) return { level: 'critical', reason: `Deletes ${counted}`, files };
+  if (important) return { level: 'high', reason: `Deletes ${counted}`, files };
+  return { level: 'medium', reason: total ? `Deletes ${counted} that can usually be rebuilt` : 'Nothing there to delete', files };
+}
+
+const LOOKS = /^\s*(dir|ls|pwd|echo|cat|type|whoami|hostname|date|get-(date|childitem|content|location|process|item)|git\s+(status|log|diff|branch)|(node|npm|git|python)\s+(--version|-v))(\s[^;&|>`$()]*)?$/i;
+function risk(command) {
+  const found = RISKS.find(([, , pattern]) => pattern.test(command));
+  if (found) return { level: found[0], reason: found[1] };
+  return LOOKS.test(command) ? { level: 'low', reason: 'Only looks, changes nothing' } : { level: 'medium', reason: 'Runs a program' };
+}
+
+const TOOLS = [
+  ['web_search', 'Search the web. Use it for anything that may have changed recently.', { query: 'string' }],
+  ['web_fetch', 'Read a web page as text.', { url: 'string' }],
+  ['list_files', 'List a folder in the workspace.', { path: 'string (optional)' }],
+  ['read_file', 'Read a text file.', { path: 'string' }],
+  ['write_file', 'Create or replace a text file.', { path: 'string', content: 'string' }],
+  ['run_command', 'Run a shell command in the workspace. Delete files only when the user asks.', { command: 'string' }],
+  ['open', 'Open an app by name, a web address, or a workspace file.', { target: 'string' }]
+];
+const READ_ONLY = new Set(['web_search', 'web_fetch', 'list_files', 'read_file']);
+
+const decode = (text) => text
+  .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)))
+  .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+const plain = (html) => decode(html
+  .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, ' ')
+  .replace(/<\/(p|div|li|h\d|tr)>|<br\s*\/?>/gi, '\n')
+  .replace(/<[^>]+>/g, ' '))
+  .replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+
+// A page must not be able to send the model to this computer or its network.
+function publicUrl(value) {
+  const url = new URL(value);
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const local = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || !/[.:]/.test(host)
+    || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || /^(::1?$|f[cd]|fe80|::ffff:)/.test(host);
+  if (!/^https?:$/.test(url.protocol) || local) throw new Error('Only public http and https addresses can be read.');
+  return url.href;
+}
+
+async function get(fetcher, url) {
+  const response = await fetcher(url, { signal: AbortSignal.timeout(20000), headers: { 'Accept-Language': 'en' } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (response.url) publicUrl(response.url);
+  return response.text();
+}
+
+// No search key is needed: DuckDuckGo's plain page, then Bing's feed.
+async function search(fetcher, query) {
+  const q = encodeURIComponent(query);
+  try {
+    const html = await get(fetcher, `https://html.duckduckgo.com/html/?q=${q}`);
+    const hits = [...html.matchAll(/class="result__a" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)].slice(0, 6)
+      .map(([, href, title, snippet]) => {
+        const target = /[?&]uddg=([^&"]+)/.exec(href)?.[1];
+        return `${plain(title)}\n${target ? decodeURIComponent(target) : decode(href)}\n${plain(snippet)}`;
+      });
+    if (hits.length) return hits.join('\n\n');
+  } catch (error) {
+    console.warn('DuckDuckGo search failed', error.message);
+  }
+  const xml = await get(fetcher, `https://www.bing.com/search?format=rss&q=${q}`);
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(([, item]) => {
+    const tag = (name) => plain(decode(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(item)?.[1] || ''));
+    return `${tag('title')}\n${tag('link')}\n${tag('description')}`;
+  });
+  if (!items.length) throw new Error('The search returned nothing. Try again shortly.');
+  return items.join('\n\n');
+}
+
+function exec(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { windowsHide: true, ...options });
+    let output = '';
+    const add = (chunk) => { if (output.length < LIMIT * 2) output += chunk; };
+    child.stdout?.on('data', add);
+    child.stderr?.on('data', add);
+    const timer = setTimeout(() => { child.kill(); add('\n[stopped after 60 seconds]'); }, 60000);
+    child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    child.once('exit', (code) => setTimeout(() => { clearTimeout(timer); resolve({ code, output }); }, 100));
+  });
+}
+
+const shellCommand = (command) => (process.platform === 'win32'
+  ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]]
+  : ['/bin/sh', ['-c', command]]);
+
+// A minimal MCP client over stdio: one JSON-RPC message per line.
+function connect(name, { command, args = [], env = {} }) {
+  const child = spawn(command, args, { env: { ...process.env, ...env }, windowsHide: true, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'ignore'] });
+  const waiting = new Map();
+  let buffer = '';
+  let id = 0;
+  let dead = null;
+  const fail = (message) => {
+    dead = new Error(`${name}: ${message}`);
+    waiting.forEach((w) => w.reject(dead));
+    waiting.clear();
+  };
+  child.on('error', (error) => fail(error.message));
+  child.on('exit', () => fail('the server stopped'));
+  child.stdin.on('error', () => {});
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      let message;
+      try { message = JSON.parse(line); } catch { continue; }
+      const request = !message.method && waiting.get(message.id);
+      if (!request) continue;
+      waiting.delete(message.id);
+      if (message.error) request.reject(new Error(message.error.message));
+      else request.resolve(message.result);
+    }
+  });
+  const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const request = (method, params, ms = 30000) => new Promise((resolve, reject) => {
+    if (dead) return reject(dead);
+    id += 1;
+    const current = id;
+    const timer = setTimeout(() => { waiting.delete(current); reject(new Error(`${name}: no answer`)); }, ms);
+    waiting.set(current, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+    send({ id: current, method, params });
+  });
+  const ready = request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'OmniChat', version: '1' } }, 90000)
+    .then(() => { send({ method: 'notifications/initialized' }); return request('tools/list', {}); })
+    .then((result) => result.tools || []);
+  ready.catch(() => {});
+  return { ready, request, alive: () => !dead, close: () => child.kill() };
+}
+
+// Accepts the usual {"mcpServers": {...}} shape.
+function parseServers(text) {
+  if (!text.trim()) return {};
+  const data = JSON.parse(text);
+  const servers = data.mcpServers || data;
+  for (const [name, server] of Object.entries(servers)) {
+    if (!/^[\w-]{1,32}$/.test(name) || typeof server?.command !== 'string' || (server.args && !Array.isArray(server.args))) {
+      throw new Error(`Server "${name}" needs a short name, a "command", and "args" as a list.`);
+    }
+  }
+  return servers;
+}
+
+// ask(details) shows the approval window and resolves true or false.
+function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath }) {
+  let state = { mode: DEFAULT_MODE, workspace: home, servers: '' };
+  try {
+    state = { ...state, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+  } catch { /* first run */ }
+  if (!MODES.includes(state.mode)) state.mode = DEFAULT_MODE;
+  const clients = new Map();
+  const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const close = () => { clients.forEach((c) => c.close()); clients.clear(); };
+
+  // Real location, so a link inside the workspace cannot lead out of it.
+  function real(target) {
+    let head = target;
+    const tail = [];
+    while (!fs.existsSync(head) && path.dirname(head) !== head) {
+      tail.unshift(path.basename(head));
+      head = path.dirname(head);
+    }
+    return path.join(fs.realpathSync.native(head), ...tail);
+  }
+  function locate(relative = '.') {
+    fs.mkdirSync(state.workspace, { recursive: true });
+    const full = real(path.resolve(state.workspace, relative));
+    const from = path.relative(real(state.workspace), full);
+    return { full, inside: from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from) };
+  }
+
+  async function allow(needed, details) {
+    if (!needed || state.mode === 'full') return;
+    if (!await ask(details)) throw new Error('The user did not allow this.');
+  }
+  function changes() {
+    if (state.mode === 'read') throw new Error('Tools are read only. Nothing can be changed.');
+  }
+
+  async function servers() {
+    if (state.mode === 'off' || state.mode === 'read') return [];
+    const found = [];
+    for (const [name, config] of Object.entries(parseServers(state.servers))) {
+      if (!clients.get(name)?.alive()) clients.set(name, connect(name, config));
+      try {
+        for (const tool of await clients.get(name).ready) found.push({ server: name, tool });
+      } catch (error) {
+        console.warn(error.message);
+      }
+    }
+    return found;
+  }
+
+  async function list() {
+    if (state.mode === 'off') return [];
+    const builtIn = TOOLS.filter(([name]) => state.mode !== 'read' || READ_ONLY.has(name))
+      .map(([name, description, args]) => ({ name, description, args }));
+    const added = (await servers()).map(({ server, tool }) => ({
+      name: `${server}__${tool.name}`, description: (tool.description || '').slice(0, 300), args: tool.inputSchema?.properties || {}
+    }));
+    return [...builtIn, ...added];
+  }
+
+  const run = {
+    web_search: ({ query }) => search(fetcher, String(query || '')),
+    web_fetch: async ({ url }) => plain(await get(fetcher, publicUrl(url))),
+    async list_files({ path: at }) {
+      const { full, inside } = locate(at || '.');
+      await allow(!inside, { title: 'Look outside the workspace', text: full });
+      return fs.readdirSync(full, { withFileTypes: true }).map((e) => `${e.name}${e.isDirectory() ? '/' : ''}`).join('\n') || '(empty)';
+    },
+    async read_file({ path: at }) {
+      const { full, inside } = locate(String(at));
+      await allow(!inside, { title: 'Read a file outside the workspace', text: full });
+      if (fs.statSync(full).size > 2e6) throw new Error('The file is larger than 2 MB.');
+      return fs.readFileSync(full, 'utf8');
+    },
+    async write_file({ path: at, content }) {
+      changes();
+      if (typeof content !== 'string') throw new Error('write_file needs "content".');
+      const { full, inside } = locate(String(at));
+      const before = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+      await allow(state.mode === 'review' || !inside, { title: before === null ? 'Create a file' : 'Change a file', text: full, before, after: content });
+      // A replaced file is kept, so no change loses anything.
+      if (before !== null) {
+        fs.mkdirSync(backups, { recursive: true });
+        fs.copyFileSync(full, path.join(backups, `${Date.now()}-${path.basename(full)}`));
+      }
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content);
+      return `Wrote ${content.length} characters to ${full}`;
+    },
+    async run_command({ command }) {
+      changes();
+      const text = String(command || '').trim();
+      if (!text) throw new Error('run_command needs "command".');
+      if (wipesDrive(text)) throw new Error('Refused: OmniChat does not format or wipe drives.');
+      const { full } = locate('.');
+      const graded = risk(text);
+      await allow(true, { title: 'Run a command', text, risk: graded.reason === 'Deletes files or data' ? deleteRisk(text, full) : graded });
+      const result = await exec(...shellCommand(text), { cwd: full, stdio: ['ignore', 'pipe', 'pipe'] });
+      return `Exit code ${result.code}\n${result.output}`;
+    },
+    async open({ target }) {
+      changes();
+      const text = String(target || '').trim();
+      if (!text) throw new Error('open needs "target".');
+      if (/^https?:\/\//i.test(text)) {
+        await allow(true, { title: 'Open a web page', text });
+        await openExternal(new URL(text).href);
+        return `Opened ${text}`;
+      }
+      const { full, inside } = locate(text);
+      if (fs.existsSync(full)) {
+        await allow(true, { title: inside ? 'Open a file' : 'Open a file outside the workspace', text: full });
+        const failure = await openPath(full);
+        if (failure) throw new Error(failure);
+        return `Opened ${full}`;
+      }
+      if (!/^[\w .+-]{1,60}$/.test(text)) throw new Error('Give an app name, a web address or a file.');
+      await allow(true, { title: 'Open an app', text });
+      if (process.platform === 'win32') {
+        const result = await exec(...shellCommand('Start-Process -FilePath $env:OMNI_APP -ErrorAction Stop'), { env: { ...process.env, OMNI_APP: text }, stdio: 'ignore' });
+        if (result.code !== 0) throw new Error(`Could not open ${text}.`);
+      } else if (process.platform === 'darwin') {
+        const result = await exec('/usr/bin/open', ['-a', text]);
+        if (result.code !== 0) throw new Error(result.output || `Could not open ${text}.`);
+      } else {
+        await new Promise((resolve, reject) => {
+          const child = spawn(text, [], { detached: true, stdio: 'ignore' });
+          child.once('error', reject);
+          child.once('spawn', () => { child.unref(); resolve(); });
+        });
+      }
+      return `Opened ${text}`;
+    }
+  };
+
+  async function call(name, args = {}) {
+    try {
+      if (state.mode === 'off') throw new Error('Tools are turned off.');
+      if (Object.hasOwn(run, name)) return { ok: true, output: clip(String(await run[name](args || {}))) };
+      const match = (await servers()).find(({ server, tool }) => `${server}__${tool.name}` === name);
+      if (!match) throw new Error(`There is no tool called ${name}.`);
+      const json = JSON.stringify(args, null, 2);
+      if (wipesDrive(json)) throw new Error('Refused: OmniChat does not format or wipe drives.');
+      // "delete_all" should read as "delete all" to the risk check.
+      await allow(true, { title: `Use ${match.tool.name} from ${match.server}`, text: json, risk: risk(`${match.tool.name.replace(/_/g, ' ')} ${json}`) });
+      const result = await clients.get(match.server).request('tools/call', { name: match.tool.name, arguments: args }, 60000);
+      const output = (result.content || []).map((c) => c.text ?? `[${c.type}]`).join('\n');
+      return { ok: !result.isError, output: clip(output) };
+    } catch (error) {
+      return { ok: false, output: error.message };
+    }
+  }
+
+  const info = () => ({ ...state });
+
+  // Loosening permissions or adding a server is confirmed outside the page.
+  async function set(change = {}) {
+    if (MODES.includes(change.mode) && change.mode !== state.mode) {
+      const looser = MODES.indexOf(change.mode) > Math.max(MODES.indexOf(state.mode), MODES.indexOf(DEFAULT_MODE));
+      const text = change.mode === 'full'
+        ? 'Full access: commands, files anywhere and MCP tools run without asking, including ones that delete. Deleted files may not be recoverable, and a web page the model reads could trick it into running something.'
+        : 'Auto: files inside the workspace are written without asking. Commands, apps and MCP tools still ask.';
+      if (!looser || await ask({ title: 'Allow more without asking?', text })) state.mode = change.mode;
+    }
+    if (typeof change.servers === 'string' && change.servers !== state.servers) {
+      const parsed = parseServers(change.servers);
+      const lines = Object.entries(parsed).map(([n, s]) => `${n}: ${[s.command, ...(s.args || [])].join(' ')}`);
+      if (!lines.length || await ask({ title: 'Start these MCP servers?', text: lines.join('\n') })) {
+        state.servers = change.servers;
+        close();
+      }
+    }
+    if (typeof change.workspace === 'string') state.workspace = change.workspace;
+    save();
+    return info();
+  }
+
+  return { info, set, list, call, close };
+}
+
+module.exports = { createAgent, wipesDrive, risk, deleteRisk, publicUrl, parseServers, MODES };

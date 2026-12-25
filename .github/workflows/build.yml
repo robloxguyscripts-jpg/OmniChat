@@ -33,13 +33,20 @@ jobs:
       - name: Test packaged files (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/providers.js && npx electron test/shortcuts.js
+        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/providers.js && npx electron test/shortcuts.js && npx electron test/agent.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/vault.js
       - name: Test packaged files (macOS)
         if: runner.os == 'macOS'
-        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/providers.js && npx electron test/shortcuts.js
+        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/providers.js && npx electron test/shortcuts.js && npx electron test/agent.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/vault.js
       - name: Test packaged files (Linux)
         if: runner.os == 'Linux'
-        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js
+        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js && xvfb-run -a npx electron --no-sandbox test/agent.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js
+
+      - name: Test key encryption with a keyring (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y gnome-keyring
+          dbus-run-session -- bash -c 'echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && VAULT_STORE=gnome-libsecret ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js' | tee vault.log
+          if grep -q '^NOTE no keyring' vault.log; then echo 'the keyring was not used'; exit 1; fi
 
       - name: Launch the built app (Windows)
         if: runner.os == 'Windows'
@@ -63,6 +70,7 @@ jobs:
           xvfb-run -a node test/launch.js dist/*.AppImage shots/linux-appimage.png || status=1
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -a node test/launch.js /opt/OmniChat/omnichat shots/linux-deb.png || status=1
+          for t in e2e agent; do ROOT=/opt/OmniChat/resources/app.asar xvfb-run -a npx electron --no-sandbox test/$t.js || status=1; done
           exit $status
 
       - name: Update itself (Windows)
