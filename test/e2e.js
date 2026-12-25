@@ -370,6 +370,22 @@ async function run(win) {
   await shot('colours');
   await js(`$('#swatches [data-accent="cobalt"]').click();$('#backgrounds [data-background="midnight"]').click();$('#drawerClose').click();await wait(400);`);
 
+  // Code mode is the default; its workspace panel opens, edits and saves files.
+  check('code mode is on by default', await js(`return $('[data-appmode="code"]').classList.contains('active') && !$('#filesBtn').hidden`));
+  await js(`$('[data-appmode="chat"]').click();await wait(300);`);
+  check('chat mode switches the icon and hides the files button', await js(`return $('[data-appmode="chat"] i').classList.contains('ph-fill') && $('#filesBtn').hidden`));
+  await js(`window.puter.ai.chat=async(m)=>{window.sent=m;return (async function*(){yield{text:'Hi.'}})()};$('#newChatBtn').click();`);
+  await send('hello there');
+  check('and tells the model to chat', await js(`return window.sent[0].content.includes('chat mode')`));
+  await js(`$('[data-appmode="code"]').click();await wait(200);`);
+  fs.mkdirSync(path.join(T, 'OmniChat Workspace', 'app'), { recursive: true });
+  fs.writeFileSync(path.join(T, 'OmniChat Workspace', 'app', 'main.py'), 'print(1)');
+  await js(`$('#filesBtn').click();await wait(1500);$('#wsList [data-file="app/main.py"]').click();await wait(600);const t=$('#wsText');t.value='print(2)';t.dispatchEvent(new Event('input'));`);
+  await shot('workspace');
+  await js(`$('#wsSave').click();await wait(800);`);
+  check('a workspace file is edited and saved', fs.readFileSync(path.join(T, 'OmniChat Workspace', 'app', 'main.py'), 'utf8') === 'print(2)');
+  await js(`$('#wsClose').click();await wait(300);`);
+
   // The window is sized to its screen.
   const size = require(path.join(root, 'window-size.js'));
   const area = (width, height) => ({ x: 0, y: 0, width, height });

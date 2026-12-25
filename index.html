@@ -21,6 +21,10 @@
     <div class="titlebar-left">
       <button class="icon-btn no-drag" id="sidebarToggle" title="Toggle sidebar (Ctrl+B)"><i class="ph ph-sidebar-simple"></i></button>
       <div class="brand"><span class="brand-mark"></span>OmniChat<span class="status" id="status" role="status"></span></div>
+      <div class="app-mode no-drag" id="appMode" role="group" aria-label="Mode">
+        <button type="button" data-appmode="code" title="Code mode: tailored for coding" aria-label="Code mode"><i class="ph ph-code"></i></button>
+        <button type="button" data-appmode="chat" title="Chat mode: tailored for conversation" aria-label="Chat mode"><i class="ph ph-robot"></i></button>
+      </div>
       <div class="model-switcher no-drag">
         <button class="model-pill" id="modelPill" aria-haspopup="listbox" aria-expanded="false">
           <span class="model-pill-name" id="modelName"></span>
@@ -41,6 +45,7 @@
     <div class="title-tools no-drag">
       <button class="tool-btn" id="updateBtn" title="Check for updates"><i class="ph ph-arrows-clockwise"></i><span>Update</span></button>
       <button class="tool-btn no-drag spot" id="agentBtn" title="Tools the model can use (MCP)"><i class="ph ph-plugs-connected"></i><span id="agentLabel">Tools</span></button>
+      <button class="icon-btn" id="filesBtn" title="Workspace files"><i class="ph ph-files"></i></button>
       <button class="icon-btn" id="toolBtn" title="Toolbox: prompts, backup, ranking, app"><i class="ph ph-toolbox"></i></button>
       <button class="icon-btn" id="canvasBtn" title="Live Canvas (Ctrl+\)"><i class="ph ph-frame-corners"></i></button>
       <button class="icon-btn" id="drawerBtn" title="Customize"><i class="ph ph-sliders-horizontal"></i></button>
@@ -241,6 +246,28 @@
     <div class="palette catalog" role="dialog" aria-label="Ollama models">
       <div class="palette-search"><i class="ph ph-magnifying-glass"></i><input id="ollamaInput" type="text" placeholder="Search every Ollama model" spellcheck="false"><button class="icon-btn" id="ollamaClose" title="Close"><i class="ph ph-x"></i></button></div>
       <div class="palette-list" id="ollamaList"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="wsOverlay">
+    <div class="modal ws" role="dialog" aria-label="Workspace files">
+      <div class="modal-head">
+        <div><h2><i class="ph-fill ph-files"></i>Workspace</h2><p id="wsRoot"></p></div>
+        <button type="button" class="icon-btn" id="wsClose" title="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="ws-main">
+        <div class="ws-list" id="wsList"></div>
+        <div class="ws-edit">
+          <div class="ws-tabs" id="wsTabs"></div>
+          <textarea id="wsText" spellcheck="false" disabled aria-label="File contents"></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="ws-editors" id="wsEditors"></span>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="wsRefresh"><i class="ph ph-arrows-clockwise"></i> Refresh</button>
+        <button type="button" class="btn primary" id="wsSave" disabled><i class="ph ph-floppy-disk"></i> Save</button>
+      </div>
     </div>
   </div>
 

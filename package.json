@@ -19,6 +19,7 @@
       "main.js",
       "preload.js",
       "window-size.js",
+      "workspace.js",
       "updater.js",
       "shortcuts.js",
       "agent.js",

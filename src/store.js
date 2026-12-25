@@ -51,6 +51,7 @@ export const DEFAULT_PREFS = {
   modelB: 'puter|google/gemini-4-argon',
   accent: 'cobalt',
   background: 'midnight',
+  mode: 'code',
   fontSize: 14,
   speed: 1,
   reduceMotion: false,
