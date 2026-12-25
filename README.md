@@ -35,6 +35,9 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Free, no API key:** Claude Sonnet 5.6 and Haiku 5.5, Gemini 3.8 Flash and 4 Argon, GPT-5.5 and Gemma 4 through Puter.js (User-Pays)
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
 - **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
+- **Check key and load models:** test a key before saving and pick models from the provider's own list
+- **No endless spinner:** a waiting counter shows while a model is silent, a busy provider is retried once, and a stalled reply ends in a clear error
+- **Clean replies:** thinking that a model writes into its answer as `<thought>` or `<think>` blocks is hidden
 - **Command palette** (`Ctrl+K`): switch models and run any action from the keyboard
 - **Retry with** another model on any reply; a failed reply offers a cheaper one
 
@@ -52,7 +55,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Images** (PNG, JPG, WebP) on models that can read them
 - **PDF and Word** (.docx), plus text and code files
 - **Folder chat:** share a project folder with a chat (build folders and likely secret files are skipped)
-- **Voice input** with live audio bars and a microphone picker under Toolbox, App
+- **Voice input** with live audio bars and a microphone picker under Toolbox, App; if nothing is heard, the message names the silent microphone
 - Character and token estimate as you type
 
 ### Chats
@@ -127,7 +130,13 @@ New accounts get a free usage allowance. Puter decides how large it is and how i
 
 ### Adding your own API keys
 
-Open **Settings and API keys**, choose a provider tab, paste the key, list the model IDs you want (comma separated) and save. They appear under **My API Keys**. For a local server such as Ollama, use **Custom** with a base URL like `http://localhost:11434/v1`.
+1. Open **Settings and API keys**, choose a provider tab and paste the key.
+2. Click **Check key and load models**. If it connects, click the models you want, or type their IDs (comma separated).
+3. Save. The models appear under **My API Keys**, and after adding a new key OmniChat switches to that provider.
+
+For a local server such as Ollama, use **Custom** with a base URL like `http://localhost:11434/v1`.
+
+If a reply is slow, a counter shows how long OmniChat has been waiting; press **Stop** to switch to a lighter model.
 
 ### Shortcuts
 
