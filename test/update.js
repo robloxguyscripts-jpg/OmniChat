@@ -34,13 +34,15 @@ async function connect(url) {
     const message = JSON.parse(data);
     waiting.get(message.id)?.(message.result);
   };
-  return async (expression) => {
+  const evaluate = async (expression) => {
     const reply = new Promise((resolve) => waiting.set(++id, resolve));
     socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
     const result = await reply;
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || 'evaluation failed');
     return result.result.value;
   };
+  evaluate.close = () => socket.close();
+  return evaluate;
 }
 
 async function target(port, match) {
@@ -54,7 +56,7 @@ async function target(port, match) {
 }
 
 const appPage = (t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:47615');
-const down = () => fetch(`http://127.0.0.1:${PAGE}/json`).then(() => false, () => true);
+const down = () => fetch(`http://127.0.0.1:${PAGE}/json`, { signal: AbortSignal.timeout(2000) }).then(() => false, () => true);
 
 async function main() {
   spawn(executable, [`--remote-debugging-port=${PAGE}`, `--inspect=${NODE}`, `--user-data-dir=${profile}`], { detached: true, stdio: 'ignore' }).unref();
@@ -76,6 +78,9 @@ async function main() {
       : new Response(Readable.toWeb(fs.createReadStream(${JSON.stringify(FILE)})));
     return true;
   })()`);
+
+  // An attached debugger would keep the old process from exiting.
+  node.close();
 
   const first = await page('performance.timeOrigin');
   await page(`document.querySelector('#updateBtn').click()`);
