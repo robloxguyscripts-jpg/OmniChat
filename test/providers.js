@@ -7,7 +7,7 @@ app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-provider
 BrowserWindow.prototype.show = function () {};
 
 async function inPage() {
-  const { streamChat, listProviderModels } = await import('/src/providers.js');
+  const { streamChat, listProviderModels, stripThoughts } = await import('/src/providers.js');
   window.OMNI_TIMEOUTS = { first: 400, local: 400, idle: 400, whole: 600, retry: 50 };
   const settings = { geminiKey: 'k', openrouterKey: 'k', groqKey: 'k', customKey: '', customBase: 'http://localhost:1/v1' };
   let mode = 'ok';
@@ -79,6 +79,24 @@ async function inPage() {
   const refused = await listProviderModels('gemini', settings).then(() => 'no error', (e) => e.message);
   results.push(['bad key is reported', refused.includes('API key not valid') || refused]);
   window.fetch = (url, options) => never(options.signal);
+
+  const say = async (parts) => {
+    window.puter.ai.chat = async () => (async function* () { yield* parts; })();
+    let text = '';
+    try {
+      await streamChat({ entry: { provider: 'puter', model: 'm' }, settings, messages: [], signal: new AbortController().signal, onText: (t) => { text += t; } });
+    } catch (error) {
+      text = `ERROR ${error.message}`;
+    }
+    return text;
+  };
+  const hidden = await say(['<tho', 'ught>plan', ' more</thou', 'ght>\n', 'Hello', ' there'].map((text) => ({ text })));
+  results.push(['thoughts are hidden', hidden === 'Hello there' || hidden]);
+  const inside = await say([{ text: 'Use <think> tags' }]);
+  results.push(['later tags are kept', inside === 'Use <think> tags' || inside]);
+  results.push(['old thoughts are stripped', stripThoughts('<thought>a</thought>b') === 'b']);
+  const declined = await say([{ type: 'usage', stopReason: 'refusal', stopDetails: { explanation: 'Blocked.' } }]);
+  results.push(['refusal is explained', /declined this conversation: Blocked/.test(declined) || declined]);
 
   mode = 'dead';
   const stop = new AbortController();

@@ -75,6 +75,15 @@ function watchdog(signal, ms) {
   };
 }
 
+// Some models (Gemma) write their reasoning into the reply itself. It is not
+// shown, and never sent back: Claude refuses a chat that contains it.
+const OPENINGS = ['<thought>', '<think>'];
+export function stripThoughts(text) {
+  const start = text.trimStart();
+  if (OPENINGS.some((tag) => tag.startsWith(start))) return '';
+  return text.replace(/^\s*<(thought|think)>[\s\S]*?(<\/\1>\s*|$)/, '');
+}
+
 const abortError = () => new DOMException('Stopped', 'AbortError');
 
 // Puter.js takes no AbortSignal, so each await is raced against the signal.
@@ -113,13 +122,19 @@ async function streamPuter({ model, messages, signal, alive, whole, onText, temp
   }
 
   const iterator = response[Symbol.asyncIterator]();
+  let refusal = '';
+  let got = false;
   try {
     for (;;) {
       const { value, done } = await abortable(iterator.next(), signal);
-      if (done) return;
+      if (done) {
+        if (!got && refusal) throw new Error(refusal);
+        return;
+      }
       alive();
+      if (value?.stopReason === 'refusal') refusal = `The model declined this conversation: ${value.stopDetails?.explanation || value.stopDetails?.category || 'no reason given'} Starting a new chat usually helps.`;
       if (value?.type === 'error' || value?.success === false) throw new Error(describeError(value));
-      if (value?.text) onText(value.text);
+      if (value?.text) { got = true; onText(value.text); }
     }
   } finally {
     iterator.return?.()?.catch?.(() => {});
@@ -290,13 +305,21 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
   // which gets through proxies and antivirus tools that hold streams back.
   let whole = false;
   let retried = false;
+  let raw = '';
+  let shown = 0;
   for (;;) {
     const limits = timeouts();
     const dog = watchdog(signal, timed ? (whole ? limits.whole : entry.provider === 'custom' ? limits.local : limits.first) : 0);
     try {
       await attempt(entry, settings, {
         model: entry.model, messages, temperature, whole, signal: dog.signal, alive: dog.alive,
-        onText: (text) => { received = true; onText(text); }
+        onText: (text) => {
+          received = true;
+          raw += text;
+          const visible = stripThoughts(raw);
+          if (visible.length > shown) onText(visible.slice(shown));
+          shown = visible.length;
+        }
       });
       return;
     } catch (error) {

@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { listModels, setAddedModels, streamChat, describeError, listProviderModels } from './providers.js';
+import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts } from './providers.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
@@ -480,7 +480,8 @@ function historyFor(chat, reply, entry) {
   const hasLane = new Set(before.filter((m) => m.arena && (m.lane || 0) === lane && m.content).map((m) => m.arena));
   const history = before
     .filter((m) => m.role === 'user' || (m.content && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
-    .map((m) => ({ role: m.role, content: withFiles(m.content, m.files), images: vision ? m.images : undefined }));
+    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? stripThoughts(m.content) : m.content, m.files), images: vision ? m.images : undefined }))
+    .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
   const system = [systemPrompt(), folder].filter(Boolean).join('\n\n');
   if (system) history.unshift({ role: 'system', content: system });
