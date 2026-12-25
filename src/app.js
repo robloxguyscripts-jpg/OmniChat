@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
+import { initWorkspace } from './workspace.js';
 import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
@@ -519,6 +520,30 @@ function systemPrompt() {
 }
 
 // Each arena lane sees its own earlier answers, not the other model's.
+// Code mode, the default, is for building things; chat mode is for talking.
+const MODE_PROMPTS = {
+  code: 'You are in code mode: the user is building software. Give working, complete code. When you have file tools, put code in real files in the workspace (one write_file per file) instead of pasting long listings, read a file before changing it, and run it or its tests to check. Keep the explanation short.',
+  chat: 'You are in chat mode: talk naturally and answer directly. Write code or change files only when asked for.'
+};
+
+function applyMode() {
+  document.querySelectorAll('[data-appmode]').forEach((button) => {
+    const on = button.dataset.appmode === prefs.mode;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.firstElementChild.classList.toggle('ph-fill', on);
+    button.firstElementChild.classList.toggle('ph', !on);
+  });
+  $('#filesBtn').hidden = prefs.mode !== 'code';
+}
+$('#appMode').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-appmode]');
+  if (!button) return;
+  prefs.mode = button.dataset.appmode;
+  persistPrefs();
+  applyMode();
+});
+
 function historyFor(chat, reply, entry) {
   const vision = canSee(entry);
   let end = chat.messages.indexOf(reply);
@@ -533,7 +558,7 @@ function historyFor(chat, reply, entry) {
     .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? (stripThoughts(m.content) || '(That request ended without an answer and is over.)') + toolMemory(m.tools) : m.content, m.files), images: vision ? m.images : undefined }))
     .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
-  const system = [systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
+  const system = [MODE_PROMPTS[prefs.mode] || MODE_PROMPTS.code, systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
   if (system) history.unshift({ role: 'system', content: system });
   return history;
 }
@@ -1042,6 +1067,7 @@ function closeOverlays() {
   $('#ollamaOverlay').classList.remove('open');
   $('#zstdOverlay').classList.remove('open');
   $('#newsOverlay').classList.remove('open');
+  $('#wsOverlay').classList.remove('open');
   retryId = null;
   setDrawer(false);
   closeMenus();
@@ -1667,6 +1693,8 @@ initLibrary({
   use: (id) => { closeOverlays(); setModel(id); $('#input').focus(); }
 });
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
+applyMode();
+initWorkspace(toast);
 showWhatsNew(prefs, persistPrefs);
 // An Ollama set up from the app needs a moment to start before it can load.
 setTimeout(() => warm(prefs.model), 3000);
