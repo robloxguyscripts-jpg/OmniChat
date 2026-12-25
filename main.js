@@ -346,7 +346,11 @@ function createWindow() {
     showWindow();
     mainWindow.webContents.send('app:closing');
   });
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  // Fills the screen but leaves the taskbar; restoring gives the sized window.
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.maximize();
+    mainWindow.show();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
     app.quit();

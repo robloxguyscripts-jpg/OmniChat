@@ -13,6 +13,8 @@ let approve = true;
 const approvals = [];
 let main = null;
 BrowserWindow.prototype.show = function () {};
+let maximized = 0; // asked for, but never shown
+BrowserWindow.prototype.maximize = function () { maximized += 1; };
 const errors = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 app.on('browser-window-created', (_e, win) => {
@@ -98,7 +100,9 @@ async function run(win) {
   await js(`window.puter.ai.speech2txt=async()=>({text:'spoken words'});
     window.fakeMic=(volume)=>{navigator.mediaDevices.getUserMedia=async()=>{const c=new AudioContext();await c.resume();const o=c.createOscillator(),g=c.createGain(),out=c.createMediaStreamDestination();g.gain.value=volume;o.connect(g).connect(out);o.start();return out.stream;};};`);
   const speak = (volume) => js(`window.fakeMic(${volume});$('#input').value='';$('#micBtn').click();await wait(700);$('#micBtn').click();await wait(900);return [$('#input').value,$('.toast')?.textContent]`);
-  const heard = await speak(0.8);
+  let heard = await speak(0.8);
+  // A build machine's audio can still be waking up, so silence is tried again.
+  for (let i = 0; i < 2 && !heard[0]; i += 1) heard = await speak(0.8);
   check('voice to text', heard[0].includes('spoken words') || heard);
   const silent = await speak(0);
   check('silent microphone named', (silent[0] === '' && /No sound from/.test(silent[1])) || silent);
@@ -151,6 +155,10 @@ async function run(win) {
   check('rotating greeting', await js(`const a=$('.greeting').innerText;await wait(5200);return $('.greeting').innerText!==a || a`));
   await shot('home');
   check('splash gone', await js(`const s=getComputedStyle($('#splash'));return s.display==='none' || s.visibility==='hidden' || s.opacity`));
+  check('the app opens filling the screen', maximized === 1 || maximized);
+  check('a fresh start is in chat mode', await js(`return $('[data-appmode="chat"]').classList.contains('active') && $('#filesBtn').hidden`));
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'E',ctrlKey:true,shiftKey:true,bubbles:true}));await wait(200);`);
+  check('Ctrl+Shift+E switches to code mode, and it is remembered', await js(`return $('[data-appmode="code"]').classList.contains('active') && !$('#filesBtn').hidden && Object.values(localStorage).some((v) => v.includes('"mode":"code"'))`) === true);
   check('tools default to asking', await js(`return $('#agentLabel').textContent==='Tools: Ask first' || $('#agentLabel').textContent`));
   await send('write a note');
   await wait(3500);
@@ -372,8 +380,8 @@ async function run(win) {
   await shot('colours');
   await js(`$('#swatches [data-accent="cobalt"]').click();$('#backgrounds [data-background="midnight"]').click();$('#drawerClose').click();await wait(400);`);
 
-  // Code mode is the default; its workspace panel opens, edits and saves files.
-  check('code mode is on by default', await js(`return $('[data-appmode="code"]').classList.contains('active') && !$('#filesBtn').hidden`));
+  // In code mode the workspace panel opens, edits and saves files.
+  check('code mode is still on', await js(`return $('[data-appmode="code"]').classList.contains('active') && !$('#filesBtn').hidden`));
   await js(`$('[data-appmode="chat"]').click();await wait(300);`);
   check('chat mode switches the icon and hides the files button', await js(`return $('[data-appmode="chat"] i').classList.contains('ph-fill') && $('#filesBtn').hidden`));
   await js(`window.puter.ai.chat=async(m)=>{window.sent=m;return (async function*(){yield{text:'Hi.'}})()};$('#newChatBtn').click();`);

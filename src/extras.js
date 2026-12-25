@@ -132,8 +132,11 @@ async function renderAgent() {
 async function changeAgent(change) {
   // A change that needs a yes waits on its own window; say so.
   const waiting = change && setTimeout(() => app.toast('Answer the Allow window to finish this change.'), 700);
+  const before = change ? null : (await window.omni.agent.info())?.workspace;
   const state = change ? await window.omni.agent.set(change) : await window.omni.agent.pickWorkspace();
   clearTimeout(waiting);
+  // Opening another folder is coding work.
+  if (before && state?.workspace && state.workspace !== before) document.querySelector('[data-appmode="code"]').click();
   if (!state) return;
   if (state.error) return app.toast(`Not saved: ${state.error}`);
   showAgentMode(state);

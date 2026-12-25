@@ -438,8 +438,10 @@ body.arena .thread, body.arena .composer-wrap { max-width: 1180px; }
 .check input { accent-color: var(--accent); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .app-mode { display: flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: var(--edge); }
-.app-mode button { width: 32px; height: 26px; display: grid; place-items: center; color: var(--muted); font-size: 15px; transition: background-color calc(0.2s * var(--t)), color calc(0.2s * var(--t)); }
+.app-mode button { min-width: 32px; height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 5px; color: var(--muted); font-size: 15px; transition: background-color calc(0.2s * var(--t)), color calc(0.2s * var(--t)); }
 .app-mode button + button { border-left: 1px solid var(--line); }
+.app-mode span { font-size: 12px; font-weight: 600; }
+@media (max-width: 1100px) { .app-mode span { display: none; } .app-mode button { padding: 0; } }
 .app-mode button:hover { background: var(--hover); color: var(--text); }
 .app-mode button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent); }
 .modal.ws { width: 900px; max-width: calc(100% - 32px); height: 600px; max-height: calc(100% - 32px); display: flex; flex-direction: column; border-color: rgba(var(--accent-rgb), 0.45); }

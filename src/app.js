@@ -572,12 +572,15 @@ function applyMode() {
   });
   $('#filesBtn').hidden = prefs.mode !== 'code';
 }
-$('#appMode').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-appmode]');
-  if (!button) return;
-  prefs.mode = button.dataset.appmode;
+function setMode(mode) {
+  if (prefs.mode === mode) return;
+  prefs.mode = mode;
   persistPrefs();
   applyMode();
+}
+$('#appMode').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-appmode]');
+  if (button) setMode(button.dataset.appmode);
 });
 
 function historyFor(chat, reply, entry) {
@@ -1643,7 +1646,11 @@ $('#signOutBtn').addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'k') {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === 'e') {
+    event.preventDefault();
+    setMode(prefs.mode === 'code' ? 'chat' : 'code');
+    toast(prefs.mode === 'code' ? 'Code mode' : 'Chat mode');
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'k') {
     event.preventDefault();
     if (isOpen('#paletteOverlay')) closeOverlays();
     else openPalette();
@@ -1749,6 +1756,7 @@ initVoice({
   }
 });
 initProjects({
+  openedProject: () => setMode('code'),
   prefs,
   persistPrefs,
   persist,

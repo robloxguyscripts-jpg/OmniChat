@@ -103,7 +103,8 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - Code a model writes to a file is shown in the app first, with **Apply** and **Decline**
 - Closing the window offers **Minimize to tray** or **Quit**
 - Opens your workspace in VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA
-- **Code** and **Chat** modes, switched in the title bar. Code mode (the default) has a **workspace panel**: browse the folder's files, edit several in tabs, and open them in VS Code, Cursor, Windsurf, VSCodium or Zed
+- Opens maximized, like a coding app
+- **Chat** and **Code** modes, switched in the title bar or with Ctrl+Shift+E. It starts in Chat, remembers your last one, and opening a project switches to Code. Code mode (the default) has a **workspace panel**: browse the folder's files, edit several in tabs, and open them in VS Code, Cursor, Windsurf, VSCodium or Zed
 - Chat font size, animation speed and reduced motion
 - Collapsible sidebar
 

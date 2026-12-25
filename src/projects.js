@@ -63,6 +63,8 @@ export function toggleProjectMenu(open) {
 }
 
 function select(id) {
+  // Opening a project is coding work.
+  if (id && id !== app.prefs.project) app.openedProject();
   app.prefs.project = id;
   app.persistPrefs();
   renderButton();
