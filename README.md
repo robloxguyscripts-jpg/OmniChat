@@ -48,7 +48,6 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Arena voting** with your own model ranking
 
 **Control**
-- An estimated cost under each reply
 - Retry any reply with another model; a failed reply offers a cheaper one
 
 **App**
