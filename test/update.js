@@ -82,8 +82,17 @@ async function main() {
   // An attached debugger would keep the old process from exiting.
   node.close();
 
-  // A key as an older version would have left it.
-  await page(`localStorage.setItem('omnichat.settings', JSON.stringify({ geminiKey: 'test-key-update' }))`);
+  // Keys as an older version would have left them. The second goes to a server
+  // of our own, to show afterwards that the real key is still sent.
+  let got = '';
+  const server = require('node:http').createServer((req, res) => {
+    if (req.method !== 'OPTIONS') got = req.headers.authorization || '';
+    res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' }).end('{"data":[]}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  server.unref();
+  const base = `http://127.0.0.1:${server.address().port}/v1`;
+  await page(`localStorage.setItem('omnichat.settings', JSON.stringify({ geminiKey: 'test-key-update', customKey: 'test-key-update-c', customBase: '${base}' }))`);
   const first = await page('performance.timeOrigin');
   await page(`document.querySelector('#updateBtn').click()`);
   console.log('clicked Update');
@@ -119,11 +128,11 @@ async function main() {
   if (leftovers.length) throw new Error(`left behind: ${leftovers}`);
   console.log('PASS replaced');
   const saved = await again(`JSON.parse(localStorage.getItem('omnichat.settings')).geminiKey`);
-  const shown = await again(`document.querySelector('#settingsBtn').click(); document.querySelector('#settingsForm').elements.geminiKey.value`);
-  if (shown !== 'test-key-update') throw new Error('the key was lost in the update');
-  if (saved === 'omni-key:geminiKey') console.log('PASS key encrypted after the update');
-  else if (kind === 'mac') throw new Error('the key is still plain text');
-  else console.log('PASS key kept (no keyring here)');
+  if (saved !== 'omni-key:geminiKey') throw new Error(`the page still holds the key, or lost it: ${saved.slice(0, 20)}`);
+  console.log('PASS key moved out of the page');
+  await again(`fetch('${base}/models', { headers: { Authorization: 'Bearer omni-key:customKey' } }).then((r) => r.status)`);
+  if (got !== 'Bearer test-key-update-c') throw new Error('the key was lost in the update');
+  console.log('PASS key kept through the update');
 }
 
 // What is running and listening, for when the new build does not show up.
