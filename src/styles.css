@@ -431,28 +431,6 @@ body.arena .thread, body.arena .composer-wrap { max-width: 1180px; }
 .check { display: flex; align-items: center; gap: 9px; }
 .check input { accent-color: var(--accent); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
-.app-mode { display: flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: var(--edge); }
-.app-mode button { width: 32px; height: 26px; display: grid; place-items: center; color: var(--muted); font-size: 15px; transition: background-color calc(0.2s * var(--t)), color calc(0.2s * var(--t)); }
-.app-mode button + button { border-left: 1px solid var(--line); }
-.app-mode button:hover { background: var(--hover); color: var(--text); }
-.app-mode button.active { background: rgba(var(--accent-rgb), 0.16); color: var(--accent); }
-.modal.ws { width: 900px; max-width: calc(100% - 32px); height: 600px; max-height: calc(100% - 32px); display: flex; flex-direction: column; border-color: rgba(var(--accent-rgb), 0.45); }
-.modal.ws .modal-head p { overflow-wrap: anywhere; }
-.ws-main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
-.ws-list { width: clamp(150px, 28%, 260px); flex: none; overflow: auto; padding: 8px; border-right: 1px solid var(--line); background: var(--side); }
-.ws-list button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px 5px calc(8px + var(--depth, 0) * 10px); border-radius: 7px; font-size: 12px; text-align: left; color: var(--muted); }
-.ws-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-list button:hover { background: var(--hover); color: var(--text); }
-.ws-list button.active { background: rgba(var(--accent-rgb), 0.14); color: var(--text); }
-.ws-edit { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ws-tabs { display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; border-bottom: 1px solid var(--line); min-height: 38px; }
-.ws-tab { display: flex; flex: none; align-items: center; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; color: var(--muted); }
-.ws-tab.active { border-color: rgba(var(--accent-rgb), 0.6); color: var(--text); }
-.ws-tab button { padding: 3px 7px; }
-.ws-tab [data-show] i { font-size: 7px; color: var(--accent); vertical-align: middle; }
-#wsText { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: 0; padding: 12px; background: var(--canvas); font: 12.5px/1.55 var(--mono); white-space: pre; tab-size: 2; }
-.ws-editors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-@media (max-width: 900px) { .titlebar .brand { font-size: 0; } }
 .exact { display: flex; align-items: center; gap: 8px; }
 .exact input[type="color"] { width: 36px; height: 30px; flex: none; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); cursor: pointer; }
 .exact i { color: var(--accent); font-size: 15px; }

@@ -140,23 +140,6 @@ app.whenReady().then(async () => {
     check('an MCP delete tool asks, marked high risk', !(await call('calc__delete_all', {})).ok && seen.risk.level === 'high');
     answer = true;
 
-    // The workspace panel reads and writes inside the workspace only.
-    const space = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'workspace.js') : '../workspace');
-    const dir = fs.mkdtempSync(path.join(root, 'ws-'));
-    fs.mkdirSync(path.join(dir, 'src'));
-    fs.mkdirSync(path.join(dir, 'node_modules'));
-    fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'one\r\ntwo\r\n');
-    fs.writeFileSync(path.join(dir, 'node_modules', 'x.js'), '');
-    check('the workspace lists its files, without dependencies', JSON.stringify(space.list(dir).files) === '["src/a.js"]' || space.list(dir).files);
-    const opened = space.read(dir, 'src/a.js');
-    space.write(dir, 'src/a.js', 'one\nthree\n', opened.changed);
-    check('a saved file keeps its line endings', fs.readFileSync(path.join(dir, 'src', 'a.js'), 'utf8') === 'one\r\nthree\r\n');
-    const refused = (act) => { try { act(); return false; } catch (error) { return error.message; } };
-    check('a file changed since it was opened is not overwritten', /changed on disk/.test(refused(() => space.write(dir, 'src/a.js', 'x', opened.changed - 5))));
-    check('nothing outside the workspace can be read or written', [() => space.read(dir, '../server.js'), () => space.read(dir, path.join(root, 'server.js')), () => space.write(dir, '../out.txt', 'x')].every((act) => /outside/.test(refused(act))));
-    const editorList = space.editors({ platform: 'linux', env: { PATH: '/usr/bin' }, exists: (file) => file === '/usr/bin/code' });
-    check('an installed editor is found', (editorList.length === 1 && editorList[0].name === 'VS Code') || editorList);
-
     // A server that never answers holds up only its first seconds.
     fs.writeFileSync(path.join(root, 'mute.js'), 'setTimeout(() => {}, 30000)');
     await agent.set({ servers: JSON.stringify({ mcpServers: { a: { command: 'node', args: [path.join(root, 'mute.js')] }, b: { command: 'node', args: [path.join(root, 'mute.js')] } } }) });

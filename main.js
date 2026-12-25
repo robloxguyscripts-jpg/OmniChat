@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const updater = require('./updater');
 const shortcuts = require('./shortcuts');
-const { createAgent, stopAll, snapshot } = require('./agent');
+const { createAgent, stopAll } = require('./agent');
 const { createRunner } = require('./runner');
 const { guard } = require('./webguard');
 const { createHash } = require('node:crypto');
@@ -15,7 +15,6 @@ const selection = require('./selection');
 const { library } = require('./library');
 const { createLocalModels } = require('./local-models');
 const windowSize = require('./window-size');
-const workspace = require('./workspace');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -33,7 +32,6 @@ const ROUTES = {
   '/src/app.js': 'src/app.js',
   '/src/providers.js': 'src/providers.js',
   '/src/whats-new.js': 'src/whats-new.js',
-  '/src/workspace.js': 'src/workspace.js',
   '/src/puter-bridge.js': 'src/puter-bridge.js',
   '/src/markdown.js': 'src/markdown.js',
   '/src/store.js': 'src/store.js',
@@ -505,26 +503,6 @@ function getAgent() {
   return agent;
 }
 handleWindowControl('agent:info', () => getAgent().info());
-// The workspace panel. Every path is checked to be inside the workspace.
-const inWorkspace = (action) => (_win, ...args) => {
-  try {
-    const root = getAgent().info().workspace;
-    fs.mkdirSync(root, { recursive: true });
-    return action(root, ...args);
-  } catch (error) {
-    return { error: error.message };
-  }
-};
-handleWindowControl('files:list', inWorkspace((root) => workspace.list(root)));
-handleWindowControl('files:read', inWorkspace((root, name) => workspace.read(root, name)));
-handleWindowControl('files:write', inWorkspace((root, name, text, changed) => workspace.write(root, name, text, changed,
-  // The replaced file is kept, as for the model's own changes.
-  (full) => snapshot(path.join(app.getPath('userData'), 'replaced-files'), [full]))));
-handleWindowControl('files:editors', () => workspace.editors().map((e) => e.name));
-handleWindowControl('files:open', inWorkspace((root, editor, name) => {
-  workspace.open(editor, root, name);
-  return {};
-}));
 handleWindowControl('agent:list', () => getAgent().list());
 handleWindowControl('agent:call', (_win, name, args) => getAgent().call(String(name), args));
 // Running code from the Canvas. The page cannot run anything by itself: unless

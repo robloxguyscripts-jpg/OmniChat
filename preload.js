@@ -9,13 +9,6 @@ contextBridge.exposeInMainWorld('omni', {
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
   close: () => ipcRenderer.invoke('window:close'),
   version: () => ipcRenderer.invoke('app:version'),
-  files: {
-    list: () => ipcRenderer.invoke('files:list'),
-    read: (name) => ipcRenderer.invoke('files:read', name),
-    write: (name, text, changed) => ipcRenderer.invoke('files:write', name, text, changed),
-    editors: () => ipcRenderer.invoke('files:editors'),
-    openIn: (editor, name) => ipcRenderer.invoke('files:open', editor, name)
-  },
   configure: (options) => ipcRenderer.invoke('app:configure', options),
   signInWithBrowser: () => ipcRenderer.invoke('auth:browser'),
   onAuthPopup: (callback) => { ipcRenderer.on('auth:popup', () => callback()); },

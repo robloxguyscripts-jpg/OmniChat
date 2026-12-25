@@ -98,8 +98,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - Optional temperature setting
 
 ### Appearance
-- Ten accent colors, any exact color by picker or code, and six dark backgrounds
-- **Code** and **Chat** modes, switched in the title bar. Code mode (the default) has a **workspace panel**: browse the folder's files, edit several in tabs, and open them in VS Code, Cursor, Windsurf, VSCodium or Zed
+- Five accent colors: Monochrome Silver, Electric Cobalt, Emerald Mint, Amber Gold and Crimson
 - Chat font size, animation speed and reduced motion
 - Collapsible sidebar
 
