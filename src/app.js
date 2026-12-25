@@ -103,7 +103,8 @@ const SLOTS = {
 function renderModelPill() {
   for (const { suffix, current } of Object.values(SLOTS)) {
     const model = current();
-    $(`#modelName${suffix}`).textContent = model.model.replace(/^[a-z-]+:/, '');
+    // Puter names carry a vendor prefix; in "mistral:7b" that part is the model.
+    $(`#modelName${suffix}`).textContent = model.provider === 'puter' ? model.model.replace(/^[a-z-]+:/, '') : model.model;
     $(`#modelPill${suffix}`).title = model.model;
     $(`#modelBadge${suffix}`).textContent = model.badge;
     $(`#modelBadge${suffix}`).className = badgeClass(model.badge);
