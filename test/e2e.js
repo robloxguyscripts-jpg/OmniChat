@@ -569,7 +569,11 @@ async function run(win) {
   const picked = await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const s=$('[data-size]');if(!s)return false;s.value='small';s.dispatchEvent(new Event('change',{bubbles:true}));await wait(500);return true`);
   check('picking Small draws the app smaller', picked === true && Math.abs(zoomNow() - 0.85) < 0.01 || [picked, zoomNow()]);
   await js(`const r=$('[data-scale]');r.value=110;r.dispatchEvent(new Event('change',{bubbles:true}));await wait(500)`);
-  check('the advanced slider sets an exact size', Math.abs(zoomNow() - 1.1) < 0.02 && await js(`return $('[data-size]').value`) === 'custom' || zoomNow());
+  // A small screen allows less, so the expected size is the one that fits here.
+  const electron = require('electron');
+  const bounds = electron.BrowserWindow.fromWebContents(wc).getBounds();
+  const fitting = size.zoom(electron.screen.getDisplayMatching(bounds).workArea, bounds.width, 'custom', 1.1, bounds.height);
+  check('the advanced slider sets an exact size', Math.abs(zoomNow() - fitting) < 0.02 && await js(`return $('[data-size]').value`) === 'custom' || [zoomNow(), fitting]);
   await js(`$('#sizeReset').click();await wait(500);$('#toolClose').click();await wait(300)`);
   check('reset goes back to automatic', await js(`return JSON.parse(localStorage.getItem('omnichat.prefs')).uiSize`) === 'auto');
 
