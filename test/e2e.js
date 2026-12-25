@@ -271,6 +271,16 @@ async function run(win) {
   await shot('ollama-settings');
   await js(`$('#settingsClose').click();`);
 
+  // The Ollama library: search, download with progress, and use the model.
+  await js(`const real=window.fetch;let pulled=false;window.fetch=(u,o)=>{u=String(u);if(u.includes('/api/tags'))return Promise.resolve(new Response(JSON.stringify({models:pulled?[{name:'llama3.2:3b'}]:[]})));if(u.includes('/api/pull')){pulled=true;return Promise.resolve(new Response('{"status":"pulling","total":5000000,"completed":2500000}\\n{"status":"success"}\\n'));}return real(u,o);};$('#modelPill').click();await wait(400);$('#modelMenu [data-ollama]').click();await wait(6000);$('#ollamaInput').value='llama3.2';$('#ollamaInput').dispatchEvent(new Event('input'));await wait(400);`);
+  await shot('ollama-library');
+  const listed = await js(`return $$('#ollamaList .library-row').length`);
+  if (listed) {
+    check('a library model downloads', await js(`$('#ollamaList [data-model="llama3.2:3b"]').click();await wait(1500);return $('#ollamaList [data-model="llama3.2:3b"]').classList.contains('done') || $('#toast').textContent`));
+    check('and can be picked', await js(`$('#ollamaList [data-model="llama3.2:3b"]').click();await wait(600);return $('#modelName').textContent.includes('llama3.2') || $('#modelName').textContent`));
+  } else console.log('SKIP the Ollama library: ollama.com could not be reached');
+  await js(`$('#ollamaClose').click();`);
+
   // Highlighted text from another app lands in the message box.
   main.webContents.send('ask:selection', { text: 'highlighted words', note: '' });
   check('highlighted text fills the box', await js(`await wait(600);return $('#input').value.includes('highlighted words') || $('#input').value`));

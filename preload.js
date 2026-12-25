@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('omni', {
     pickWorkspace: () => ipcRenderer.invoke('agent:workspace')
   },
   notify: (title, body) => ipcRenderer.invoke('app:notify', title, body),
+  ollamaLibrary: () => ipcRenderer.invoke('ollama:library'),
   onAsk: (callback) => { ipcRenderer.on('ask:selection', (_event, data) => callback(data)); },
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (callback) => { ipcRenderer.on('update:progress', (_event, percent) => callback(Number(percent))); },

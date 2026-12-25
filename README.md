@@ -33,7 +33,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 
 - **Undo** what the AI did to your files
 - **Live output and typed input** when running code
-- **Ollama:** free models on your own computer
+- **Ollama:** free models on your own computer, with the whole library to browse and download
 - **Project folders** with their own instructions and files
 - **Highlight text anywhere** and ask about it
 - **Scheduled prompts**
@@ -46,6 +46,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
 - **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
 - **Ollama:** if it is running, its models appear in the model menu by themselves. No key, no credit limit, and the chat stays on your computer
+- **Download Ollama models in the app:** search every model on ollama.com/library, pick a size and watch it download. Community models can be downloaded by typing their full name
 - **Check key and load models:** test a key before saving and pick models from the provider's own list
 - **No endless spinner:** a waiting counter shows while a model is silent, a busy provider is retried once, and a stalled reply ends in a clear error
 - **Clean replies:** thinking that a model writes into its answer as `<thought>` or `<think>` blocks is hidden
@@ -201,6 +202,7 @@ OmniChat/
   runner.js          runs Python, C, C++ and Java
   webguard.js        keeps the web tools off the local network
   selection.js       reads highlighted text for the ask hotkey
+  library.js         reads the model list on ollama.com
   approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
   src/

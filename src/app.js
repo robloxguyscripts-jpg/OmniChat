@@ -3,6 +3,7 @@ import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, pa
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
+import { initLibrary, openLibrary } from './ollama-library.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
@@ -122,7 +123,8 @@ function renderModelMenu(slot) {
       <span class="menu-name">${escapeHtml(m.model)}${m.provider === 'puter' ? '' : `<small>${escapeHtml(m.source)}</small>`}${m.heavy ? HEAVY : ''}</span>
       <span class="${badgeClass(m.badge)}">${m.badge}</span>
     </button>`;
-  }).join('') + '<button class="menu-item add-more" data-add><i class="ph-bold ph-plus"></i><span class="menu-name">Add more models</span></button>';
+  }).join('') + '<button class="menu-item add-more" data-add><i class="ph-bold ph-plus"></i><span class="menu-name">Add more models</span></button>'
+    + '<button class="menu-item add-more" data-ollama><i class="ph ph-hard-drives"></i><span class="menu-name">Download Ollama models</span></button>';
 }
 
 function setModel(id, slot = 'A') {
@@ -986,6 +988,7 @@ function closeOverlays() {
   $('#catalogOverlay').classList.remove('open');
   $('#toolOverlay').classList.remove('open');
   $('#projectOverlay').classList.remove('open');
+  $('#ollamaOverlay').classList.remove('open');
   retryId = null;
   setDrawer(false);
   closeMenus();
@@ -1003,6 +1006,7 @@ function commands() {
   return [
     { group: 'Actions', icon: 'ph-toolbox', label: 'Prompt library', run: () => openToolbox('prompts') },
     { group: 'Actions', icon: 'ph-clock', label: 'Scheduled prompts', run: () => openToolbox('schedule') },
+    { group: 'Actions', icon: 'ph-hard-drives', label: 'Download Ollama models', run: openLibrary },
     { group: 'Actions', icon: 'ph-folders', label: 'Project folders', run: () => { if (prefs.sidebarCollapsed) toggleSidebar(); toggleProjectMenu(true); } },
     { group: 'Actions', icon: 'ph-floppy-disk', label: 'Backup and restore', run: () => openToolbox('backup') },
     { group: 'Actions', icon: 'ph-trophy', label: 'Arena ranking', run: () => openToolbox('ranking') },
@@ -1250,6 +1254,7 @@ for (const [slot, { suffix }] of Object.entries(SLOTS)) {
   $(`#modelPill${suffix}`).addEventListener('click', () => toggleModelMenu(undefined, slot));
   $(`#modelMenu${suffix}`).addEventListener('click', (event) => {
     if (event.target.closest('[data-add]')) return openCatalog(slot);
+    if (event.target.closest('[data-ollama]')) return openLibrary();
     const item = event.target.closest('[data-model]');
     if (!item) return;
     setModel(item.dataset.model, slot);
@@ -1429,7 +1434,7 @@ $('#attachments').addEventListener('click', (event) => {
   renderAttachments();
 });
 document.addEventListener('paste', (event) => {
-  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay', '#toolOverlay', '#projectOverlay'].some(isOpen)) return;
+  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay'].some(isOpen)) return;
   const files = [...(event.clipboardData?.files || [])];
   if (!files.length) return; // plain text pastes normally
   event.preventDefault();
@@ -1524,7 +1529,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
-    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
+    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();
       toggleProjectMenu(false);
       $('#input').focus();
@@ -1588,6 +1593,13 @@ initProjects({
   renderSidebar,
   activeChat,
   chats: () => chats
+});
+initLibrary({
+  toast,
+  closeOverlays,
+  settings: () => settings,
+  changed: renderModelPill,
+  use: (id) => { closeOverlays(); setModel(id); $('#input').focus(); }
 });
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
 window.omni?.onAsk(({ text, note }) => {

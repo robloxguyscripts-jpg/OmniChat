@@ -195,6 +195,7 @@
           <label>Address<input type="text" name="ollamaUrl" spellcheck="false"></label>
           <p class="tool-note">No key and no limits. Install Ollama from ollama.com, then run <code>ollama pull llama3.2</code> in a terminal. Its models appear in the model menu.</p>
           <div class="key-check" data-provider="ollama"><button type="button" class="btn"><i class="ph ph-hard-drives"></i> Look for models</button><span role="status"></span></div>
+          <button type="button" class="btn" id="ollamaBrowse"><i class="ph ph-download-simple"></i> Browse and download models</button>
         </fieldset>
         <fieldset data-tab="custom" hidden>
           <legend>Custom OpenAI-compatible endpoint</legend>
@@ -225,6 +226,13 @@
         <button type="button" data-tool="prompts"><i class="ph ph-lightning"></i>Prompts</button><button type="button" data-tool="schedule"><i class="ph ph-clock"></i>Schedule</button><button type="button" data-tool="tools"><i class="ph ph-plugs-connected"></i>Tools</button><button type="button" data-tool="backup"><i class="ph ph-floppy-disk"></i>Backup</button><button type="button" data-tool="ranking"><i class="ph ph-trophy"></i>Ranking</button><button type="button" data-tool="app"><i class="ph ph-app-window"></i>App</button>
       </div></div>
       <div class="modal-body" id="toolBody"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="ollamaOverlay">
+    <div class="palette catalog" role="dialog" aria-label="Ollama models">
+      <div class="palette-search"><i class="ph ph-magnifying-glass"></i><input id="ollamaInput" type="text" placeholder="Search every Ollama model" spellcheck="false"><button class="icon-btn" id="ollamaClose" title="Close"><i class="ph ph-x"></i></button></div>
+      <div class="palette-list" id="ollamaList"></div>
     </div>
   </div>
 

@@ -25,6 +25,7 @@
       "runner.js",
       "webguard.js",
       "selection.js",
+      "library.js",
       "approve.html",
       "approve-preload.js",
       "index.html",

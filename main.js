@@ -12,6 +12,7 @@ const { guard } = require('./webguard');
 const { createHash } = require('node:crypto');
 const vault = require('./vault');
 const selection = require('./selection');
+const { library } = require('./library');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -40,6 +41,7 @@ const ROUTES = {
   '/src/tools.js': 'src/tools.js',
   '/src/projects.js': 'src/projects.js',
   '/src/schedule.js': 'src/schedule.js',
+  '/src/ollama-library.js': 'src/ollama-library.js',
   '/vendor/pdf.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',
   '/vendor/pdf.worker.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   '/vendor/mammoth.js': 'node_modules/mammoth/mammoth.browser.min.js',
@@ -349,6 +351,13 @@ handleWindowControl('window:toggle-pin', (win) => {
 handleWindowControl('window:close', (win) => win.close());
 handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('auth:browser', () => signInWithBrowser());
+handleWindowControl('ollama:library', async () => {
+  try {
+    return { models: await library((url, options) => net.fetch(url, options)) };
+  } catch (error) {
+    return { error: `Could not get the list from ollama.com. ${error.message}` };
+  }
+});
 handleWindowControl('app:notify', (win, title, body) => {
   if (win.isFocused() || !Notification.isSupported()) return;
   const note = new Notification({ title: String(title).slice(0, 80), body: String(body).slice(0, 200), icon: ICON });

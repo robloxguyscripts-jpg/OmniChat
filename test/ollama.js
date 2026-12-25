@@ -13,6 +13,22 @@ async function inPage() {
   const found = await loadOllama(DEFAULT_SETTINGS.ollamaUrl);
   if (!found.running) return null;
   const results = [['the model is listed', found.models.length > 0 || 'no models']];
+  // Download through the library window, as a user would.
+  const $ = (selector) => document.querySelector(selector);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const name = 'smollm:135m';
+  $('#modelPill').click();
+  await wait(500);
+  $('#modelMenu [data-ollama]').click();
+  await wait(500);
+  $('#ollamaInput').value = name;
+  $('#ollamaInput').dispatchEvent(new Event('input'));
+  await wait(3000);
+  const button = () => $(`#ollamaList [data-model="${name}"]`);
+  button()?.click();
+  for (let i = 0; i < 150 && !button()?.classList.contains('done'); i += 1) await wait(1000);
+  results.push(['a model downloads from the library window', button()?.classList.contains('done') || $('#toast').textContent || 'no button']);
+  $('#ollamaClose').click();
   const entry = listModels(DEFAULT_SETTINGS).find((m) => m.provider === 'ollama');
   if (!entry) return results;
   const tools = [{ name: 'web_search', description: 'Search the web', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
@@ -48,5 +64,5 @@ app.on('browser-window-created', (_e, win) => {
     app.exit(code);
   });
 });
-setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 240000);
+setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 420000);
 require(path.join(root, 'main.js'));

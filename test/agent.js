@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 // ROOT tests the copy inside a packaged or installed app.
 const { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, snapshot, restore, doomed } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'agent.js') : '../agent');
+const { parseLibrary, library } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'library.js') : '../library');
 const { capture } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'selection.js') : '../selection');
 
 let failed = false;
@@ -97,6 +98,12 @@ app.whenReady().then(async () => {
     const saved = snapshot(path.join(root, 'backups'), targets);
     fs.rmSync(gone, { recursive: true });
     check('a deleted folder comes back', targets.length === 1 && restore(path.join(root, 'backups'), saved).length === 1 && fs.readFileSync(path.join(gone, 'deep', 'a.txt'), 'utf8') === 'precious');
+
+    // The Ollama library page: names, sizes and what each model can do.
+    const listed = parseLibrary('<ul><li class="x"><a href="/library/demo"><p class="max-w-lg b">Small &amp; fast</p><span class="a">tools</span><span >8b</span><span >135m</span><span >12.5M</span>\n<span class="h">&nbsp;Pulls</span></a></li></ul>');
+    check('the Ollama list is read', (listed.length === 1 && listed[0].name === 'demo' && listed[0].about === 'Small & fast' && listed[0].can.join() === 'tools' && listed[0].sizes.join() === '8b,135m') || listed);
+    const live = await library((url, options) => net.fetch(url, options)).catch((error) => error.message);
+    console.log(Array.isArray(live) && live.length > 100 ? `PASS the live Ollama library (${live.length} models)` : `SKIP the live Ollama library: ${String(live).slice(0, 100)}`);
 
     // Highlighted text: copied, read, and the clipboard put back.
     let board = { text: 'mine' };
