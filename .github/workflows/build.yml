@@ -44,6 +44,7 @@ jobs:
       - name: Test key encryption with a keyring (Linux)
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get update
           sudo apt-get install -y gnome-keyring
           dbus-run-session -- bash -c 'echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && VAULT_STORE=gnome-libsecret ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js' | tee vault.log
           if grep -q '^NOTE no keyring' vault.log; then echo 'the keyring was not used'; exit 1; fi
