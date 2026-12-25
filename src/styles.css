@@ -701,3 +701,38 @@ body.approval { border: 1px solid rgba(var(--accent-rgb), 0.45); box-shadow: ins
 .run-note { color: var(--faint); font-size: 12px; }
 .run-out { flex: 1; min-height: 0; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--mono); user-select: text; background: var(--side); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--edge); }
 .canvas.runs #viewportTabs { display: none; }
+
+/* 2.0: project folders, undo, typed input, schedules */
+.project-switch { position: relative; }
+.project-btn { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.project-btn:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.14); }
+.project-btn span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.project-btn.active > i:first-child { color: var(--accent); }
+.project-switch .model-menu { width: 100%; max-height: min(320px, 50vh); z-index: 15; }
+.project-row { display: flex; align-items: center; gap: 2px; }
+.project-row .menu-item { flex: 1; min-width: 0; }
+.project-row .icon-btn { width: 26px; height: 26px; flex: none; font-size: 15px; }
+.modal.project { width: 520px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); display: flex; flex-direction: column; }
+.project .modal-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.project .modal-body label { display: flex; flex-direction: column; gap: 5px; align-self: stretch; }
+.project textarea { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); resize: vertical; user-select: text; }
+.project textarea:focus { border-color: var(--accent); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.3); }
+.project-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.project-files .pill { animation: pop-in calc(0.3s * var(--t)) var(--spring); }
+#projectDelete.sure { border-color: #FF5A6E; color: #FF5A6E; }
+.tool-step .act { margin-left: auto; flex: none; }
+.tool-step em { margin-left: auto; flex: none; font-style: normal; color: var(--faint); }
+.run-input { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); }
+.run-input > i { color: var(--accent); }
+.run-input input { flex: 1; min-width: 0; font: 12.5px var(--mono); user-select: text; }
+.schedule-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.schedule-when input, .schedule-when select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); color: var(--text); }
+.schedule-when .btn { margin-left: auto; }
+.modal fieldset code { font: 12px var(--mono); color: var(--accent); user-select: text; }
+.modal.toolbox { width: 610px; }
+#toolTabs { max-width: 100%; }
+#toolTabs button { padding-left: 10px; padding-right: 10px; }
+.project .modal-body input[type="text"] { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); user-select: text; }
+.project-files .pill { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--raised); box-shadow: var(--edge); font-size: 12px; }
+.project-files .pill button { display: grid; place-items: center; color: var(--muted); }
+.modal.project { height: 600px; }

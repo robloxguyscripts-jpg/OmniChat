@@ -1,7 +1,8 @@
 const KEYS = {
   chats: 'omnichat.chats',
   settings: 'omnichat.settings',
-  prefs: 'omnichat.prefs'
+  prefs: 'omnichat.prefs',
+  projects: 'omnichat.projects'
 };
 
 function read(key, fallback) {
@@ -35,7 +36,8 @@ export const DEFAULT_SETTINGS = {
   groqModels: 'openai/gpt-oss-120b',
   customBase: '',
   customKey: '',
-  customModels: ''
+  customModels: '',
+  ollamaUrl: 'http://localhost:11434'
 };
 
 export const DEFAULT_PREFS = {
@@ -63,7 +65,10 @@ export const DEFAULT_PREFS = {
   mic: '',
   hotkey: true,
   keepInTray: false,
-  autoUpdateCheck: true
+  autoUpdateCheck: true,
+  askHotkey: true,
+  project: '',
+  schedules: []
 };
 
 export const uid = () => crypto.randomUUID();
@@ -73,6 +78,11 @@ export const loadChats = () => {
   return Array.isArray(chats) ? chats : [];
 };
 export const saveChats = (chats) => write(KEYS.chats, chats);
+export const loadProjects = () => {
+  const projects = read(KEYS.projects, []);
+  return Array.isArray(projects) ? projects : [];
+};
+export const saveProjects = (projects) => write(KEYS.projects, projects);
 // API keys are encrypted on disk (see vault.js) and plain only in memory.
 const SECRETS = ['geminiKey', 'openrouterKey', 'groqKey', 'customKey'];
 // Keys that could not be decrypted are kept as stored, never overwritten.

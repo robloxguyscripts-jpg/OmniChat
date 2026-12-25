@@ -15,6 +15,21 @@ const PROVIDERS = {
 };
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const OLLAMA_URL = 'http://localhost:11434';
+
+// Models found on this computer's Ollama, if it is running.
+let local = [];
+export async function loadOllama(address = OLLAMA_URL) {
+  try {
+    const response = await fetch(`${address.replace(/\/+$/, '').replace(/\/v1$/, '')}/api/tags`, { signal: AbortSignal.timeout(3000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    local = ((await response.json()).models || []).map((m) => m.name).filter((name) => !/embed|minilm/i.test(name)).sort();
+    return { running: true, models: local };
+  } catch {
+    local = [];
+    return { running: false, models: local };
+  }
+}
 
 let added = [];
 export const setAddedModels = (list) => { added = list; };
@@ -27,6 +42,10 @@ export function listModels(settings) {
 
   for (const item of added) {
     models.push({ id: `puter|${item.id}`, provider: 'puter', model: item.id, badge: item.heavy ? 'Smart' : 'Fast', heavy: item.heavy, images: item.images, group: 'Added (Puter)', source: 'Puter' });
+  }
+
+  for (const model of local) {
+    models.push({ id: `ollama|${model}`, provider: 'ollama', model, badge: 'Local', group: 'On this computer (Ollama)', source: 'Ollama' });
   }
 
   for (const [provider, info] of Object.entries(PROVIDERS)) {
@@ -108,16 +127,49 @@ function toOpenAI({ role, content, images }) {
   };
 }
 
-async function streamPuter({ model, messages, signal, alive, whole, onText, temperature }) {
+// The shape OpenAI, OpenRouter, Groq, Ollama and Puter take tools in.
+const asFunctions = (tools) => tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } }));
+
+const parseArgs = (value) => {
+  if (value && typeof value === 'object') return value;
+  try {
+    return JSON.parse(value || '{}');
+  } catch {
+    return {};
+  }
+};
+
+// Some providers reject a call the model made and quote it in the error.
+export function failedCall(error) {
+  const found = error?.failed_generation ?? error?.error?.failed_generation;
+  if (typeof found !== 'string') return null;
+  const tagged = /<function=([\w.-]+)>?\s*(\{[\s\S]*\})/.exec(found);
+  let call = tagged && { name: tagged[1], arguments: tagged[2] };
+  if (!call) {
+    try {
+      const data = JSON.parse(found);
+      call = Array.isArray(data) ? data[0] : data;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof call?.name !== 'string') return null;
+  return { name: call.name.replace(/^functions\./, ''), args: parseArgs(call.arguments ?? call.parameters) };
+}
+
+async function streamPuter({ model, messages, signal, alive, whole, onText, onCall, tools, temperature }) {
   if (!window.puter?.ai) {
     throw new Error('Puter.js did not load. Check your internet connection and restart, or choose a model from "My API Keys".');
   }
-  const response = await abortable(window.puter.ai.chat(messages.map(toOpenAI), { model, stream: !whole, ...(temperature === undefined ? {} : { temperature }) }), signal);
+  const response = await abortable(window.puter.ai.chat(messages.map(toOpenAI), { model, stream: !whole, ...(temperature === undefined ? {} : { temperature }), ...(tools?.length ? { tools: asFunctions(tools) } : {}) }), signal);
 
   if (!response?.[Symbol.asyncIterator]) {
     if (response?.success === false) throw new Error(describeError(response));
     const content = response?.message?.content;
-    onText(Array.isArray(content) ? content.map((part) => part.text || '').join('') : String(content ?? response ?? ''));
+    const call = response?.message?.tool_calls?.[0]?.function
+      || (Array.isArray(content) && content.find((part) => part.type === 'tool_use'));
+    if (call) onCall(call.name, call.arguments ?? call.input);
+    onText(Array.isArray(content) ? content.map((part) => part.text || '').join('') : String(content ?? (call ? '' : response) ?? ''));
     return;
   }
 
@@ -134,6 +186,7 @@ async function streamPuter({ model, messages, signal, alive, whole, onText, temp
       alive();
       if (value?.stopReason === 'refusal') refusal = `The model declined this conversation: ${value.stopDetails?.explanation || value.stopDetails?.category || 'no reason given'} Starting a new chat usually helps.`;
       if (value?.type === 'error' || value?.success === false) throw new Error(describeError(value));
+      if (value?.type === 'tool_use') { got = true; onCall(value.name, value.input); }
       if (value?.text) { got = true; onText(value.text); }
     }
   } finally {
@@ -145,17 +198,22 @@ async function check(response) {
   if (response.ok) return;
   const body = await response.text().catch(() => '');
   let detail = body.slice(0, 400);
+  let failed;
   try {
     const parsed = JSON.parse(body);
-    detail = describeError(Array.isArray(parsed) ? parsed[0] : parsed);
+    const first = Array.isArray(parsed) ? parsed[0] : parsed;
+    detail = describeError(first);
+    failed = first?.error?.failed_generation;
   } catch { /* not JSON: keep the raw text */ }
-  throw Object.assign(new Error(`HTTP ${response.status}: ${detail || response.statusText}`), { status: response.status });
+  throw Object.assign(new Error(`HTTP ${response.status}: ${detail || response.statusText}`), { status: response.status, failed_generation: failed });
 }
+
+const bodyError = (parsed) => Object.assign(new Error(describeError(parsed)), { failed_generation: parsed.error?.failed_generation });
 
 async function readJSON(response, onData) {
   await check(response);
   const parsed = await response.json();
-  if (parsed.error) throw new Error(describeError(parsed));
+  if (parsed.error) throw bodyError(parsed);
   onData(parsed);
 }
 
@@ -177,7 +235,7 @@ async function readSSE(response, onData, alive) {
     } catch {
       return;
     }
-    if (parsed.error) throw new Error(describeError(parsed));
+    if (parsed.error) throw bodyError(parsed);
     onData(parsed);
   };
 
@@ -197,27 +255,35 @@ function emptyReply(source, reason) {
   if (reason && !/^stop$/i.test(reason)) throw new Error(`${source} returned no text (${reason}).`);
 }
 
-async function streamOpenAI({ base, key, model, messages, signal, alive, whole, onText, temperature }) {
+async function streamOpenAI({ base, key, model, messages, signal, alive, whole, onText, onCall, tools, temperature }) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
   const response = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
     headers,
     signal,
-    body: JSON.stringify({ model, messages: messages.map(toOpenAI), stream: !whole, temperature })
+    body: JSON.stringify({ model, messages: messages.map(toOpenAI), stream: !whole, temperature, ...(tools?.length ? { tools: asFunctions(tools) } : {}) })
   });
   let reason = '';
   let got = false;
+  const call = { name: '', args: '' }; // streamed in pieces; only the first is used
   await (whole ? readJSON : readSSE)(response, (chunk) => {
     const choice = chunk.choices?.[0];
     reason = choice?.finish_reason || reason;
     const text = choice?.delta?.content || choice?.message?.content;
     if (text) { got = true; onText(text); }
+    for (const [at, piece] of (choice?.delta?.tool_calls || choice?.message?.tool_calls || []).entries()) {
+      if ((piece.index ?? at) !== 0) continue;
+      call.name ||= piece.function?.name || '';
+      const args = piece.function?.arguments;
+      call.args += typeof args === 'string' ? args : args ? JSON.stringify(args) : '';
+    }
   }, alive);
-  if (!got) emptyReply('The model', reason);
+  if (call.name) onCall(call.name, call.args);
+  else if (!got) emptyReply('The model', reason);
 }
 
-async function streamGemini({ key, model, messages, signal, alive, whole, onText, temperature }) {
+async function streamGemini({ key, model, messages, signal, alive, whole, onText, onCall, tools, temperature }) {
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const contents = messages.filter((m) => m.role !== 'system').map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -235,7 +301,12 @@ async function streamGemini({ key, model, messages, signal, alive, whole, onText
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     signal,
-    body: JSON.stringify({ contents, ...(temperature === undefined ? {} : { generationConfig: { temperature } }), ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}) })
+    body: JSON.stringify({
+      contents,
+      ...(temperature === undefined ? {} : { generationConfig: { temperature } }),
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      ...(tools?.length ? { tools: [{ functionDeclarations: tools.map(({ name, description, parameters }) => ({ name, description, parametersJsonSchema: parameters })) }] } : {})
+    })
   });
   let reason = '';
   let got = false;
@@ -243,6 +314,7 @@ async function streamGemini({ key, model, messages, signal, alive, whole, onText
     reason = chunk.promptFeedback?.blockReason || chunk.candidates?.[0]?.finishReason || reason;
     for (const part of chunk.candidates?.[0]?.content?.parts || []) {
       if (part.text && !part.thought) { got = true; onText(part.text); }
+      if (part.functionCall) { got = true; onCall(part.functionCall.name, part.functionCall.args); }
     }
   }, alive);
   if (!got) emptyReply('Gemini', reason);
@@ -256,18 +328,36 @@ function dispatch(entry, settings, request) {
       return streamGemini({ ...request, key: settings.geminiKey.trim() });
     case 'custom':
       return streamOpenAI({ ...request, base: settings.customBase.trim(), key: settings.customKey.trim() });
+    case 'ollama':
+      return streamOpenAI({ ...request, base: `${(settings.ollamaUrl || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1` });
     default:
       return streamOpenAI({ ...request, base: PROVIDERS[entry.provider].base, key: settings[`${entry.provider}Key`].trim() });
   }
 }
 
+const NO_TOOLS = 'No tools or functions are available here. Do not call any: answer in plain text.';
+// What providers say when a model and the request disagree about tools.
+const TOOL_TROUBLE = /tool choice|tool_use_failed|not in request\.tools|failed to call a function|unexpected_tool_call|malformed_function_call|(tools?|function[ _]?calling|functions?)\b[^.]{0,40}(not supported|unsupported|not enabled|not available)|(not support|unsupported)[^.]{0,40}(tools?|functions?)\b/i;
+
 async function attempt(entry, settings, request) {
   try {
     await dispatch(entry, settings, request);
   } catch (error) {
+    if (request.signal.aborted) throw error;
+    const message = describeError(error);
     // Some models only accept their default temperature; retry once without it.
-    if (request.temperature === undefined || request.signal.aborted || !/temperature/i.test(describeError(error))) throw error;
-    await dispatch(entry, settings, { ...request, temperature: undefined });
+    if (request.temperature !== undefined && /temperature/i.test(message)) return attempt(entry, settings, { ...request, temperature: undefined });
+    const call = failedCall(error);
+    if (request.tools?.length && call) return request.onCall(call.name, call.args);
+    if (!TOOL_TROUBLE.test(message)) throw error;
+    // A model that takes no tool list still follows the written form.
+    if (request.tools?.length) return attempt(entry, settings, { ...request, tools: [] });
+    if (request.messages.some((m) => m.content?.includes(NO_TOOLS))) throw error;
+    const [first, ...rest] = request.messages;
+    const messages = first?.role === 'system'
+      ? [{ ...first, content: `${first.content}\n\n${NO_TOOLS}` }, ...rest]
+      : [{ role: 'system', content: NO_TOOLS }, ...request.messages];
+    await dispatch(entry, settings, { ...request, messages });
   }
 }
 
@@ -296,7 +386,7 @@ export async function listProviderModels(provider, settings) {
 const BUSY = new Set([429, 500, 502, 503, 529]);
 const pause = (ms, signal) => abortable(new Promise((resolve) => setTimeout(resolve, ms)), signal);
 
-export async function streamChat({ entry, settings, messages, signal, onText, temperature }) {
+export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools }) {
   let received = false;
   // Puter may be waiting on its sign-in window, which must not be timed out.
   const timed = entry.provider !== 'puter' || window.puter?.auth?.isSignedIn?.() === true;
@@ -309,18 +399,23 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
   let shown = 0;
   for (;;) {
     const limits = timeouts();
-    const dog = watchdog(signal, timed ? (whole ? limits.whole : entry.provider === 'custom' ? limits.local : limits.first) : 0);
+    const dog = watchdog(signal, timed ? (whole ? limits.whole : ['custom', 'ollama'].includes(entry.provider) ? limits.local : limits.first) : 0);
+    let native = null;
+    const emit = (text) => {
+      received = true;
+      raw += text;
+      const visible = stripThoughts(raw);
+      if (visible.length > shown) onText(visible.slice(shown));
+      shown = visible.length;
+    };
     try {
       await attempt(entry, settings, {
-        model: entry.model, messages, temperature, whole, signal: dog.signal, alive: dog.alive,
-        onText: (text) => {
-          received = true;
-          raw += text;
-          const visible = stripThoughts(raw);
-          if (visible.length > shown) onText(visible.slice(shown));
-          shown = visible.length;
-        }
+        model: entry.model, messages, temperature, tools, whole, signal: dog.signal, alive: dog.alive,
+        onText: emit,
+        onCall: (name, args) => { native ||= { name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args) }; }
       });
+      // A native call is handed on in the written form the app already reads.
+      if (native && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}<tool_call>${JSON.stringify(native)}</tool_call>`);
       return;
     } catch (error) {
       if (signal.aborted) throw error;

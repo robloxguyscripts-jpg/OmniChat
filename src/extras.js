@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import { escapeHtml } from './markdown.js';
 import { selectSegment } from './appearance.js';
+import { passed, dayKey } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
 const RELEASES = 'https://api.github.com/repos/robloxguyscripts-jpg/OmniChat/releases/latest';
@@ -38,6 +39,19 @@ function renderTool() {
       </form>`;
   } else if (tab === 'tools') {
     renderAgent();
+  } else if (tab === 'schedule') {
+    body.innerHTML = `<p class="tool-note">Each runs once a day while OmniChat is open or in the tray, and answers in a new chat. It can search the web, and cannot change anything.</p>
+      ${prefs.schedules.map((s) => `<div class="tool-row spot"><i class="ph-fill ph-clock lead"></i>
+        <div class="tool-text"><strong>${escapeHtml(s.title)}</strong><span>${escapeHtml(s.time)} ${s.days === 'weekdays' ? 'on weekdays' : 'every day'} · ${escapeHtml(s.prompt)}</span></div>
+        <label class="check" title="On or off"><input type="checkbox" data-schedule="${escapeHtml(s.id)}" ${s.on ? 'checked' : ''}></label>
+        <button class="icon-btn" data-run-now="${escapeHtml(s.id)}" title="Run now"><i class="ph ph-play"></i></button>
+        <button class="icon-btn" data-unschedule="${escapeHtml(s.id)}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')}
+      <form class="tool-form" id="scheduleForm">
+        <input name="title" placeholder="Name, such as Morning news" maxlength="40" required spellcheck="false">
+        <textarea name="text" rows="3" placeholder="What to ask, such as: Summarize today's top tech news" required></textarea>
+        <div class="schedule-when"><input type="time" name="time" value="08:00" required><select name="days"><option value="daily">Every day</option><option value="weekdays">Weekdays</option></select>
+        <button class="btn primary"><i class="ph-bold ph-plus"></i> Add schedule</button></div>
+      </form>`;
   } else if (tab === 'backup') {
     body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-download-simple"></i>Export</strong><span>All chats, prompts, rankings and preferences in one file.</span>
         <label class="check"><input type="checkbox" id="backupKeys">Include my API keys (saved as readable text)</label>
@@ -61,6 +75,7 @@ function renderTool() {
   } else {
     body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
         <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${{ darwin: 'Cmd', linux: 'Super' }[window.omni?.platform] || 'Alt'}+Space</label>
+        <label class="check"><input type="checkbox" data-pref="askHotkey" ${prefs.askHotkey ? 'checked' : ''}>Highlight text anywhere, then press ${window.omni?.platform === 'darwin' ? 'Option' : 'Alt'}+Shift+Space to ask about it</label>
         <label class="check" ${window.omni?.platform === 'linux' ? 'hidden' : ''}><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
         <span id="hotkeyNote"></span></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
@@ -126,8 +141,8 @@ async function changeAgent(change) {
 /* ---------- native options ---------- */
 
 async function applyNative() {
-  const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, keepInTray: app.prefs.keepInTray });
-  if (app.prefs.hotkey && result && !result.hotkeyOk) app.toast('The global shortcut is taken by another program.');
+  const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, keepInTray: app.prefs.keepInTray, ask: app.prefs.askHotkey });
+  if ((app.prefs.hotkey && result && !result.hotkeyOk) || (app.prefs.askHotkey && result && !result.askOk)) app.toast('A global shortcut is taken by another program.');
 }
 
 /* ---------- updates ---------- */
@@ -166,7 +181,7 @@ async function checkForUpdate(manual) {
 /* ---------- backup ---------- */
 
 function exportBackup() {
-  const data = { app: 'OmniChat', format: 1, chats: app.chats(), prefs: app.prefs };
+  const data = { app: 'OmniChat', format: 1, chats: app.chats(), prefs: app.prefs, projects: app.projects() };
   if ($('#backupKeys').checked) data.settings = app.settings();
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -192,7 +207,8 @@ export function cleanChat(chat) {
   const folder = chat.folder && typeof chat.folder.name === 'string' ? { name: chat.folder.name, files: files(chat.folder.files) } : undefined;
   return {
     id: chat.id, title: String(chat.title || 'Chat').slice(0, 120), pinned: !!chat.pinned,
-    createdAt: Number(chat.createdAt) || Date.now(), updatedAt: Number(chat.updatedAt) || Date.now(), messages, folder
+    createdAt: Number(chat.createdAt) || Date.now(), updatedAt: Number(chat.updatedAt) || Date.now(), messages, folder,
+    project: validId(chat.project) ? chat.project : undefined
   };
 }
 
@@ -205,6 +221,10 @@ export function cleanPrefs(incoming, current) {
   }
   const text = (v) => typeof v === 'string';
   next.prompts = [...current.prompts, ...(next.prompts || []).filter((p) => validId(p?.id) && text(p.title) && text(p.text) && !current.prompts.some((c) => c.id === p.id))];
+  // Schedules from a file arrive switched off, so nothing runs by surprise.
+  next.schedules = [...current.schedules, ...(next.schedules || [])
+    .filter((s) => validId(s?.id) && text(s.title) && text(s.prompt) && text(s.time) && !current.schedules.some((c) => c.id === s.id))
+    .map((s) => ({ ...s, on: false }))];
   next.added = [...current.added, ...(next.added || []).filter((m) => text(m?.id) && !current.added.some((c) => c.id === m.id))];
   next.votes = { ...Object.fromEntries(Object.entries(next.votes || {}).filter(([, v]) => text(v?.winner) && text(v?.loser))), ...current.votes };
   return next;
@@ -221,7 +241,8 @@ async function importBackup(file) {
   app.restore(
     data.chats.map(cleanChat).filter(Boolean),
     cleanPrefs(data.prefs, app.prefs),
-    data.settings && Object.fromEntries(Object.keys(store.DEFAULT_SETTINGS).filter((k) => typeof data.settings[k] === 'string').map((k) => [k, data.settings[k]]))
+    data.settings && Object.fromEntries(Object.keys(store.DEFAULT_SETTINGS).filter((k) => typeof data.settings[k] === 'string').map((k) => [k, data.settings[k]])),
+    data.projects
   );
 }
 
@@ -328,6 +349,18 @@ export async function initExtras(hooks) {
   const body = $('#toolBody');
   body.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (event.target.id === 'scheduleForm') {
+      const fields = event.target.elements;
+      const title = fields.title.value.trim();
+      const prompt = fields.text.value.trim();
+      const time = fields.time.value;
+      if (!title || !prompt || !time) return;
+      // A time already gone today waits for tomorrow.
+      const now = new Date();
+      app.prefs.schedules.push({ id: store.uid(), title, prompt, time, days: fields.days.value, model: app.model().id, on: true, last: passed(time, now) ? dayKey(now) : '' });
+      app.persistPrefs();
+      return renderTool();
+    }
     const title = event.target.elements.title.value.trim().replace(/^\//, '');
     const text = event.target.elements.text.value.trim();
     if (!title || !text) return;
@@ -337,7 +370,16 @@ export async function initExtras(hooks) {
   });
   body.addEventListener('click', (event) => {
     const remove = event.target.closest('[data-remove]');
-    if (remove) {
+    const unschedule = event.target.closest('[data-unschedule]');
+    const now = event.target.closest('[data-run-now]');
+    if (now) {
+      app.closeOverlays();
+      app.runSchedule(app.prefs.schedules.find((s) => s.id === now.dataset.runNow));
+    } else if (unschedule) {
+      app.prefs.schedules = app.prefs.schedules.filter((s) => s.id !== unschedule.dataset.unschedule);
+      app.persistPrefs();
+      renderTool();
+    } else if (remove) {
       app.prefs.prompts = app.prefs.prompts.filter((p) => p.id !== remove.dataset.remove);
       app.persistPrefs();
       renderTool();
@@ -349,6 +391,13 @@ export async function initExtras(hooks) {
     if (event.target.id === 'backupFile' && event.target.files[0]) return importBackup(event.target.files[0]);
     if ('mic' in event.target.dataset) {
       app.prefs.mic = event.target.value;
+      return app.persistPrefs();
+    }
+    if (event.target.dataset.schedule) {
+      const schedule = app.prefs.schedules.find((s) => s.id === event.target.dataset.schedule);
+      schedule.on = event.target.checked;
+      // Switching one back on does not make up for the time already gone today.
+      if (schedule.on && passed(schedule.time, new Date())) schedule.last = dayKey(new Date());
       return app.persistPrefs();
     }
     const { pref } = event.target.dataset;

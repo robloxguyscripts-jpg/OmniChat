@@ -61,6 +61,10 @@
           <i class="ph ph-magnifying-glass"></i>
           <input id="searchInput" type="text" placeholder="Search chats" spellcheck="false">
         </label>
+        <div class="project-switch">
+          <button class="project-btn spot" id="projectBtn" title="Project folders" aria-expanded="false"></button>
+          <div class="model-menu" id="projectMenu"></div>
+        </div>
         <nav class="chat-list" id="chatList"></nav>
         <div class="sidebar-foot">
           <button class="foot-btn" id="settingsBtn"><i class="ph ph-gear-six"></i><span>Settings and API keys</span></button>
@@ -162,7 +166,7 @@
         <button type="button" class="icon-btn" id="settingsClose" title="Close"><i class="ph ph-x"></i></button>
       </div>
       <div class="modal-tabs"><div class="segmented" id="keyTabs" role="tablist"><span class="thumb"></span>
-        <button type="button" class="active" data-tab="gemini">Gemini</button><button type="button" data-tab="openrouter">OpenRouter</button><button type="button" data-tab="groq">Groq</button><button type="button" data-tab="custom">Custom</button>
+        <button type="button" class="active" data-tab="gemini">Gemini</button><button type="button" data-tab="openrouter">OpenRouter</button><button type="button" data-tab="groq">Groq</button><button type="button" data-tab="custom">Custom</button><button type="button" data-tab="ollama">Ollama</button>
       </div></div>
       <div class="modal-body">
         <fieldset data-tab="gemini">
@@ -185,6 +189,12 @@
           <label>Model IDs, comma separated<input type="text" name="groqModels" spellcheck="false"></label>
           <div class="key-check" data-provider="groq"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
           <div class="model-chips" data-chips="groq" hidden></div>
+        </fieldset>
+        <fieldset data-tab="ollama" hidden>
+          <legend>Ollama, free models on this computer</legend>
+          <label>Address<input type="text" name="ollamaUrl" spellcheck="false"></label>
+          <p class="tool-note">No key and no limits. Install Ollama from ollama.com, then run <code>ollama pull llama3.2</code> in a terminal. Its models appear in the model menu.</p>
+          <div class="key-check" data-provider="ollama"><button type="button" class="btn"><i class="ph ph-hard-drives"></i> Look for models</button><span role="status"></span></div>
         </fieldset>
         <fieldset data-tab="custom" hidden>
           <legend>Custom OpenAI-compatible endpoint</legend>
@@ -212,10 +222,32 @@
         <button type="button" class="icon-btn" id="toolClose" title="Close"><i class="ph ph-x"></i></button>
       </div>
       <div class="modal-tabs"><div class="segmented" id="toolTabs" role="tablist"><span class="thumb"></span>
-        <button type="button" data-tool="prompts"><i class="ph ph-lightning"></i>Prompts</button><button type="button" data-tool="tools"><i class="ph ph-plugs-connected"></i>Tools</button><button type="button" data-tool="backup"><i class="ph ph-floppy-disk"></i>Backup</button><button type="button" data-tool="ranking"><i class="ph ph-trophy"></i>Ranking</button><button type="button" data-tool="app"><i class="ph ph-app-window"></i>App</button>
+        <button type="button" data-tool="prompts"><i class="ph ph-lightning"></i>Prompts</button><button type="button" data-tool="schedule"><i class="ph ph-clock"></i>Schedule</button><button type="button" data-tool="tools"><i class="ph ph-plugs-connected"></i>Tools</button><button type="button" data-tool="backup"><i class="ph ph-floppy-disk"></i>Backup</button><button type="button" data-tool="ranking"><i class="ph ph-trophy"></i>Ranking</button><button type="button" data-tool="app"><i class="ph ph-app-window"></i>App</button>
       </div></div>
       <div class="modal-body" id="toolBody"></div>
     </div>
+  </div>
+
+  <div class="overlay" id="projectOverlay">
+    <form class="modal project" id="projectForm" role="dialog" aria-label="Project" autocomplete="off">
+      <div class="modal-head">
+        <div><h2><i class="ph-fill ph-folder-simple"></i>Project</h2><p>Instructions and files here go with every chat in the project.</p></div>
+        <button type="button" class="icon-btn" id="projectClose" title="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label>Name<input type="text" id="projectName" maxlength="60" spellcheck="false"></label>
+        <label>Instructions<textarea id="projectText" rows="5" placeholder="What the AI should always know or do in this project"></textarea></label>
+        <div class="project-files" id="projectFiles"></div>
+        <button type="button" class="btn" id="projectAdd"><i class="ph ph-paperclip"></i> Add files</button>
+        <input type="file" id="projectInput" multiple hidden>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="projectDelete"><i class="ph ph-trash"></i> <span>Delete project</span></button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="projectCancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
   </div>
 
   <div class="update-banner" id="updateBanner"><i class="ph-fill ph-sparkle"></i><span></span><button class="btn primary" data-update>Update now</button><button class="icon-btn" id="updateLater" title="Later"><i class="ph ph-x"></i></button></div>

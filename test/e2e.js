@@ -214,6 +214,8 @@ async function run(win) {
   await send('write then stop');
   await wait(1500);
   const asking = () => BrowserWindow.getAllWindows().find((w) => w !== main);
+  for (let i = 0; i < 20 && !asking(); i += 1) await wait(500);
+  await wait(500);
   check('the Allow window has its own taskbar entry', !!asking() && !asking().getParentWindow() && asking().isAlwaysOnTop() && main.isEnabled());
   await js(`$('#sendBtn').click();await wait(1500);`);
   check('Stop closes the question and ends the reply', !asking() && !fs.existsSync(path.join(T, 'OmniChat Workspace', 'stopped.txt')) && await js(`return !$('#sendBtn').classList.contains('stop') && $$('.message.assistant').at(-1).innerText.includes('Stopped')`) === true);
@@ -225,12 +227,64 @@ async function run(win) {
   check('tools can be turned off', await js(`return $('#agentLabel').textContent==='Tools: Off' || $('#agentLabel').textContent`));
   await js(`$('#toolClose').click();`);
 
+  // Undo from the chat.
+  approve = true;
+  await js(`$('#toolBtn').click();await wait(200);$('[data-tool="tools"]').click();await wait(300);$('[data-mode="review"]').click();await wait(600);$('#toolClose').click();$('#newChatBtn').click();`);
+  await js(`window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Made it.':'<tool_call>{"name":"write_file","arguments":{"path":"undo.txt","content":"temporary"}}</tool_call>';return (async function*(){yield{text:reply}})()};`);
+  await send('make undo.txt');
+  await wait(3500);
+  const undoFile = path.join(T, 'OmniChat Workspace', 'undo.txt');
+  check('an Undo button is shown', fs.existsSync(undoFile) && await js(`return !!$('[data-action="undo"]')`) === true);
+  await shot('undo');
+  await js(`$('[data-action="undo"]').click();await wait(800);`);
+  check('Undo takes the change back', !fs.existsSync(undoFile) && await js(`return $('.tool-step em').textContent.includes('Undone')`) === true);
+
+  // A project folder: its instructions go with every message, and it groups chats.
+  await js(`$('#projectBtn').click();await wait(200);$('[data-new]').click();await wait(300);$('#projectName').value='Garden';$('#projectText').value='Always mention tomatoes.';`);
+  await setFiles('#projectInput', [path.join(folderDir(), 'README.md')]);
+  await wait(800);
+  await shot('project');
+  await js(`$('#projectForm').requestSubmit();await wait(400);window.puter.ai.chat=async(m)=>{window.sent=m;return (async function*(){yield{text:'Noted.'}})()};$('#newChatBtn').click();`);
+  await send('plan my beds');
+  check('project instructions and files are sent', await js(`const s=window.sent[0].content;return (s.includes('tomatoes')&&s.includes('banana'))||s.slice(0,300)`));
+  check('the project shows only its chats', await js(`return ($$('.chat-row').length===1 && $('#projectBtn').textContent.includes('Garden')) || $('#chatList').innerText`));
+  await js(`$('#projectBtn').click();await wait(400);`);
+  await shot('project-menu');
+  await js(`$('[data-open=""]').click();await wait(300);`);
+  check('All chats shows them again', await js(`return $$('.chat-row').length>1`));
+
+  // Scheduled prompts: saved, run now with web tools only, and not run twice.
+  await js(`$('#toolBtn').click();await wait(200);$('[data-tool="schedule"]').click();await wait(200);const f=$('#scheduleForm');f.elements.title.value='Morning news';f.elements.text.value='Summarize the news';f.requestSubmit();await wait(300);`);
+  await shot('schedule');
+  check('a schedule is saved', await js(`const p=JSON.parse(localStorage.getItem('omnichat.prefs'));return p.schedules.length===1 && p.schedules[0].on`));
+  await js(`window.puter.ai.chat=async(m,o)=>{window.sent=m;window.sentTools=(o.tools||[]).map(t=>t.function.name);const reply=m.at(-1).content.startsWith('Result of')?'Today: nothing new.':'<tool_call>{"name":"write_file","arguments":{"path":"sneaky.txt","content":"x"}}</tool_call>';return (async function*(){yield{text:reply}})()};$('[data-run-now]').click();await wait(3000);`);
+  check('a scheduled run answers in its own chat', await js(`return $$('.chat-title').some(t=>t.textContent.startsWith('Morning news'))`));
+  check('a scheduled run gets web tools only', await js(`return window.sentTools.join()==='web_search,web_fetch' || window.sentTools.join()`));
+  check('and cannot change anything', !fs.existsSync(path.join(T, 'OmniChat Workspace', 'sneaky.txt')));
+  check('the due times are right', await js(`const {due}=await import('/src/schedule.js');const s={on:true,time:'08:00',days:'weekdays',last:''};const mon=new Date(2026,11,28,9,0),sat=new Date(2026,11,26,9,0);return due(s,mon)&&!due(s,sat)&&!due(s,new Date(2026,11,28,7,0))&&!due({...s,last:'2026-12-28'},mon)`));
+
+  // Ollama models appear in the menu when it answers.
+  await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/api/tags')?Promise.resolve(new Response('{"models":[{"name":"llama3.2:latest"}]}')):real(u,o);$('#modelPill').click();await wait(700);`);
+  check('Ollama models are listed', await js(`return ($('#modelMenu').textContent.includes('llama3.2') && $('#modelMenu').textContent.includes('On this computer')) || $('#modelMenu').textContent`));
+  await shot('ollama-menu');
+  await js(`$('#modelPill').click();$('#settingsBtn').click();await wait(300);$('#keyTabs [data-tab="ollama"]').click();await wait(400);`);
+  await shot('ollama-settings');
+  await js(`$('#settingsClose').click();`);
+
+  // Highlighted text from another app lands in the message box.
+  main.webContents.send('ask:selection', { text: 'highlighted words', note: '' });
+  check('highlighted text fills the box', await js(`await wait(600);return $('#input').value.includes('highlighted words') || $('#input').value`));
+  check('its hotkey is registered', globalShortcut.isRegistered('Alt+Shift+Space'));
+  await js(`$('#input').value='';$('#input').dispatchEvent(new Event('input'));`);
+  approve = false;
+
   if (process.platform !== 'linux') {
     win.close();
     await wait(800);
     check('close keeps running in tray', !win.isDestroyed() && !win.isVisible());
   }
 }
+const folderDir = () => path.join(T, 'folder', 'demo');
 async function fixtures() {
   const folder = path.join(T, 'folder', 'demo');
   fs.mkdirSync(path.join(folder, 'sub'), { recursive: true });
@@ -259,5 +313,5 @@ async function fixtures() {
   pdf += 'xref\n0 6\n0000000000 65535 f \n' + offsets.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
   fs.writeFileSync(path.join(T, 't.pdf'), pdf);
 }
-setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 180000);
+setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 270000);
 require(path.join(root, 'main.js'));

@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 // ROOT tests the copy inside a packaged or installed app.
-const { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'agent.js') : '../agent');
+const { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, snapshot, restore, doomed } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'agent.js') : '../agent');
+const { capture } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'selection.js') : '../selection');
 
 let failed = false;
 function check(name, value) {
@@ -77,7 +78,33 @@ app.whenReady().then(async () => {
     check('low risk commands', graded('low', ['git status', 'ls -la', 'Get-Date', 'node --version']));
     await agent.set({ mode: 'full' });
     await call('write_file', { path: 'hello.txt', content: 'second' });
-    check('a replaced file is backed up', fs.readdirSync(path.join(root, 'backups')).length === 1);
+    check('a replaced file is backed up', fs.readdirSync(path.join(root, 'backups', 'undo')).length >= 1);
+
+    // Undo puts back what a change replaced, and takes away what it made.
+    const note = path.join(home, 'undo-me.txt');
+    const made = await call('write_file', { path: 'undo-me.txt', content: 'one' });
+    const changed = await call('write_file', { path: 'undo-me.txt', content: 'two' });
+    check('undo restores a changed file', agent.undo(changed.undo).ok && fs.readFileSync(note, 'utf8') === 'one');
+    check('it cannot be undone twice', !agent.undo(changed.undo).ok);
+    check('undo removes a new file', agent.undo(made.undo).ok && !fs.existsSync(note));
+    check('a made-up id does nothing', !agent.undo('../../x').ok);
+    // What a delete points at is copied first. The files are removed here with fs,
+    // so that no test ever runs a delete command.
+    const gone = path.join(home, 'gone');
+    fs.mkdirSync(path.join(gone, 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(gone, 'deep', 'a.txt'), 'precious');
+    const targets = doomed('rm -rf gone', home);
+    const saved = snapshot(path.join(root, 'backups'), targets);
+    fs.rmSync(gone, { recursive: true });
+    check('a deleted folder comes back', targets.length === 1 && restore(path.join(root, 'backups'), saved).length === 1 && fs.readFileSync(path.join(gone, 'deep', 'a.txt'), 'utf8') === 'precious');
+
+    // Highlighted text: copied, read, and the clipboard put back.
+    let board = { text: 'mine' };
+    const clipboard = { availableFormats: () => ['text/plain'], readText: () => board.text || '', readHTML: () => '', readRTF: () => '', readImage: () => ({ isEmpty: () => true }), clear: () => { board = {}; }, write: (data) => { board = data; } };
+    const picked = await capture({ clipboard, platform: 'win32', copy: async () => { board = { text: ' highlighted ' }; } });
+    check('highlighted text is read and the clipboard put back', (picked === 'highlighted' && board.text === 'mine') || [picked, board]);
+    const files = await capture({ clipboard: { ...clipboard, availableFormats: () => ['text/uri-list'] }, platform: 'darwin', copy: async () => { board = {}; } });
+    check('copied files are left alone', files === '' && board.text === 'mine');
 
     await agent.set({ mode: 'auto' });
     const auto = asked.length;

@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('omni', {
     run: (lang, code) => ipcRenderer.invoke('code:run', { lang, code }),
     download: (lang) => ipcRenderer.invoke('code:download', lang),
     stop: () => ipcRenderer.invoke('code:stop'),
+    input: (text) => ipcRenderer.invoke('code:input', text),
+    endInput: () => ipcRenderer.invoke('code:end'),
+    onOutput: (listener) => ipcRenderer.on('code:output', (_event, text) => listener(text)),
     onProgress: (listener) => ipcRenderer.on('code:progress', (_event, text) => listener(text))
   },
   agent: {
@@ -27,9 +30,12 @@ contextBridge.exposeInMainWorld('omni', {
     list: () => ipcRenderer.invoke('agent:list'),
     call: (name, args) => ipcRenderer.invoke('agent:call', name, args),
     cancel: () => ipcRenderer.invoke('agent:cancel'),
+    undo: (id) => ipcRenderer.invoke('agent:undo', id),
     set: (change) => ipcRenderer.invoke('agent:set', change),
     pickWorkspace: () => ipcRenderer.invoke('agent:workspace')
   },
+  notify: (title, body) => ipcRenderer.invoke('app:notify', title, body),
+  onAsk: (callback) => { ipcRenderer.on('ask:selection', (_event, data) => callback(data)); },
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (callback) => { ipcRenderer.on('update:progress', (_event, percent) => callback(Number(percent))); },
   onMaximizeChange: (callback) => {

@@ -50,6 +50,33 @@ async function source(tool, fetcher) {
   return { url: asset.browser_download_url, sha: asset.digest.slice(7) };
 }
 
+// Java holds print() back when its output is not a console, so prompts would
+// not show. This sets it to pass everything on at once, then calls main.
+const JAVA_LAUNCHER = `public class OmniRun {
+  public static void main(String[] args) throws Throwable {
+    System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8"));
+    java.lang.reflect.Method main = Class.forName(args[0]).getDeclaredMethod("main", String[].class);
+    main.setAccessible(true);
+    try {
+      main.invoke(null, (Object) new String[0]);
+    } catch (java.lang.reflect.InvocationTargetException error) {
+      error.getCause().printStackTrace();
+      System.exit(1);
+    }
+  }
+}
+`;
+
+// The class to run, and the file name the compiler expects for it.
+function javaClass(code) {
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/.*|"(\\.|[^"\\\n])*"/g, ' ');
+  const open = /\bpublic\s+(?:(?:final|abstract)\s+)*(?:class|record|enum|interface)\s+(\w+)/.exec(bare);
+  const first = /\b(?:class|record|enum)\s+(\w+)/.exec(bare);
+  const file = open?.[1] || first?.[1] || 'Main';
+  const space = /\bpackage\s+([\w.]+)\s*;/.exec(bare)?.[1];
+  return { file, name: space ? `${space}.${file}` : file };
+}
+
 function createRunner({ dir, fetcher, system = true }) {
   const works = (command, args) => exec(command, args, { timeout: 20000 }).then((r) => (r.code === 0 ? r : null), () => null);
 
@@ -145,36 +172,55 @@ function createRunner({ dir, fetcher, system = true }) {
     return downloading.get(tool);
   }
 
-  async function run(language, code) {
+  let current = null; // the program that typed input goes to
+  const input = (text) => { current?.stdin.write(text); };
+  const endInput = () => { current?.stdin.end(); };
+
+  async function run(language, code, { onData } = {}) {
     const lang = LANGUAGES[String(language).toLowerCase()];
     const found = lang && await find(lang);
     if (!found) return { ok: false, output: 'The tool for this language is not installed.' };
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-run-'));
     const options = { cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] };
+    // The program itself shows output as it comes and takes what is typed. It
+    // may be waiting for the user, so it gets longer; Stop ends it sooner.
+    const live = { ...options, stdio: ['pipe', 'pipe', 'pipe'], timeout: 600000, onData, onSpawn: (child) => { current = child; } };
     try {
       const name = { python: 'main.py', c: 'main.c', cpp: 'main.cpp', java: 'Main.java' }[lang];
       fs.writeFileSync(path.join(work, name), code);
       let result;
       if (lang === 'c' || lang === 'cpp') {
         const program = path.join(work, `program${EXE}`);
-        const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : [])];
+        // Output is not held back, so a prompt shows before the program waits.
+        const helper = lang === 'cpp' ? 'omni_live.cpp' : 'omni_live.c';
+        fs.writeFileSync(path.join(work, helper), '#include <stdio.h>\n__attribute__((constructor)) static void omni_live(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n');
+        const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, helper, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : [])];
         // The first Zig build also builds its libraries, which takes a while.
         const built = await exec(found.command, [...found.args, ...flags], { ...options, timeout: 300000 });
         if (built.code !== 0) return { ok: false, output: built.output || 'It did not compile.' };
-        result = await exec(program, [], { ...options, timeout: 30000 });
+        result = await exec(program, [], live);
+      } else if (lang === 'java') {
+        const main = javaClass(code);
+        fs.renameSync(path.join(work, name), path.join(work, `${main.file}.java`));
+        fs.writeFileSync(path.join(work, 'OmniRun.java'), JAVA_LAUNCHER);
+        const compiler = found.command === 'java' ? 'javac' : path.join(path.dirname(found.command), `javac${EXE}`);
+        const built = await exec(compiler, ['-encoding', 'utf-8', '-d', '.', `${main.file}.java`, 'OmniRun.java'], { ...options, timeout: 120000 });
+        if (built.code !== 0) return { ok: false, output: built.output || 'It did not compile.' };
+        result = await exec(found.command, ['-cp', '.', 'OmniRun', main.name], live);
       } else {
-        result = await exec(found.command, [...found.args, ...(lang === 'python' ? ['-u'] : []), name], { ...options, timeout: 30000 });
+        result = await exec(found.command, [...found.args, '-u', name], live);
       }
       const ended = result.code === 0 ? '' : `\n[exit code ${result.code}]`;
       return { ok: result.code === 0, output: `${result.output}${ended}`.trim() || '(no output)' };
     } catch (error) {
       return { ok: false, output: error.message };
     } finally {
+      current = null;
       try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still in use */ }
     }
   }
 
-  return { status, download, run };
+  return { status, download, run, input, endInput };
 }
 
-module.exports = { createRunner, LANGUAGES };
+module.exports = { createRunner, javaClass, LANGUAGES };

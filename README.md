@@ -29,12 +29,23 @@ None of these are signed by a paid developer certificate.
 
 The builds are made and launch-tested by [GitHub Actions](.github/workflows/build.yml).
 
+## New in 2.0
+
+- **Undo** what the AI did to your files
+- **Live output and typed input** when running code
+- **Ollama:** free models on your own computer
+- **Project folders** with their own instructions and files
+- **Highlight text anywhere** and ask about it
+- **Scheduled prompts**
+- Fixed the "tool choice is none, but model called a tool" error
+
 ## Features
 
 ### Models
 - **Free, no API key:** Claude Sonnet 5.6 and Haiku 5.5, Gemini 3.8 Flash and 4 Argon, GPT-5.5 and Gemma 4 through Puter.js (User-Pays)
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
 - **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
+- **Ollama:** if it is running, its models appear in the model menu by themselves. No key, no credit limit, and the chat stays on your computer
 - **Check key and load models:** test a key before saving and pick models from the provider's own list
 - **No endless spinner:** a waiting counter shows while a model is silent, a busy provider is retried once, and a stalled reply ends in a clear error
 - **Clean replies:** thinking that a model writes into its answer as `<thought>` or `<think>` blocks is hidden
@@ -48,7 +59,8 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Add MCP servers** in the usual `mcpServers` format (stdio servers)
 - **Permissions:** Ask first (default), Auto, Full access, Read only (reads any file on the computer, changes nothing) or Off. Each file change is shown as a diff before you allow it
 - Each command request carries a risk badge. For deletes, OmniChat lists the files that would go, with counts and sizes, and grades it **medium** (rebuildable, like `node_modules` or logs), **high** or **critical** (outside the workspace, the whole workspace, git history or over 100 files). It is a guide, so still read what you allow
-- Deleting is allowed in every mode except Read only. In **Full access** it happens without asking, and deleted files may not be recoverable. Formatting or wiping a drive is always refused
+- Deleting is allowed in every mode except Read only. In **Full access** it happens without asking. Formatting or wiping a drive is always refused
+- **Undo:** OmniChat copies a file before the AI changes or deletes it, and the chat shows an **Undo** button. It covers file writes and delete commands of up to 100 MB or 2,000 files, and the last 50 changes. It does not cover files changed some other way by a command or an MCP server; the Allow window says when a delete has no undo
 
 ### Arena
 - **Compare** two models side by side on one prompt
@@ -57,7 +69,8 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 ### Live Canvas
 - Preview and edit HTML, CSS, JavaScript, SVG and Markdown beside the chat
 - Desktop and mobile viewports, reload, copy and a resizable panel
-- **Run Python, C, C++ and Java:** press **Run** on a code block. Installed tools are used; a missing one is offered as a one-time download (Python about 30 MB, Zig for C and C++ about 90 MB, Java about 200 MB), checked against its SHA-256. The code runs on your computer, not in a sandbox, so each new piece asks first unless tools are on Full access. Programs that wait for typed input are not supported
+- **Run Python, C, C++ and Java:** press **Run** on a code block. Installed tools are used; a missing one is offered as a one-time download (Python about 30 MB, Zig for C and C++ about 90 MB, Java about 200 MB), checked against its SHA-256. The code runs on your computer, not in a sandbox, so each new piece asks first unless tools are on Full access
+- Output appears while the program runs, and you can **type input** for programs that ask for it. A run is stopped after 10 minutes
 - The window, sidebar and Canvas size themselves to your screen
 - Run HTML straight inside a code block with **Preview**
 
@@ -85,7 +98,12 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - Chat font size, animation speed and reduced motion
 - Collapsible sidebar
 
+### Project folders and schedules
+- **Projects:** group chats, and give each group its own instructions and files that go with every message. Pick one above the chat list
+- **Scheduled prompts** (Toolbox, Schedule): for example a news summary every morning. Each runs once a day while OmniChat is open or in the tray (turn on **Keep running** under Toolbox, App), answers in a new chat and notifies you. A scheduled run can search and read the web but cannot change anything on your computer
+
 ### Desktop app
+- **Ask about highlighted text:** select text in any app and press `Alt+Shift+Space` (`Option+Shift+Space` on macOS). OmniChat opens with it in the message box. macOS asks for Accessibility permission the first time. On Windows and macOS this copies the text, then puts your clipboard back. It may not work on Wayland
 - Windows, macOS (Apple silicon) and Linux
 - **Global hotkey:** `Alt+Space` on Windows, `Cmd+Space` on macOS and `Super+Space` on Linux opens OmniChat from anywhere. Where the system keeps that combination for itself (Spotlight on macOS, for example), use `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS)
 - **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux. On Windows an older copy never takes the shortcut from a newer one
@@ -147,7 +165,7 @@ New accounts get a free usage allowance. Puter decides how large it is and how i
 2. Click **Check key and load models**. If it connects, click the models you want, or type their IDs (comma separated).
 3. Save. The models appear under **My API Keys**, and after adding a new key OmniChat switches to that provider.
 
-For a local server such as Ollama, use **Custom** with a base URL like `http://localhost:11434/v1`.
+**Ollama** needs no setup here: install it from [ollama.com](https://ollama.com/), run `ollama pull llama3.2`, and pick the model in the menu. **Settings, Ollama** changes the address. For other local servers use **Custom**.
 
 If a reply is slow, a counter shows how long OmniChat has been waiting; press **Stop** to switch to a lighter model.
 
@@ -156,6 +174,7 @@ If a reply is slow, a counter shows how long OmniChat has been waiting; press **
 | Keys | Action |
 | --- | --- |
 | `Alt+Space` (`Cmd+Space`, `Super+Space`) | Show or minimize OmniChat from anywhere |
+| `Alt+Shift+Space` (`Option+Shift+Space`) | Ask about the highlighted text |
 | `/` | Prompt library |
 | `Ctrl+K` | Command and model palette |
 | `Ctrl+N` | New chat |
@@ -181,6 +200,7 @@ OmniChat/
   vault.js           API key encryption
   runner.js          runs Python, C, C++ and Java
   webguard.js        keeps the web tools off the local network
+  selection.js       reads highlighted text for the ask hotkey
   approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
   src/
@@ -196,6 +216,8 @@ OmniChat/
     extras.js        toolbox, prompts, backup, updates
     documents.js     PDF, Word and folder reading
     voice.js         recording and transcription
+    projects.js      project folders
+    schedule.js      when scheduled prompts are due
     styles.css
   test/              app and launch tests run by GitHub Actions
   assets/icon.png

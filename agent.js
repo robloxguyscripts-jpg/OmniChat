@@ -2,6 +2,7 @@
 
 // Tools the model may use: web, files, commands, and MCP servers the user adds.
 // Permissions are decided here in the main process, never by the page.
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -132,6 +133,73 @@ function deleteRisk(command, workspace) {
   return { level: 'medium', reason: total ? `Deletes ${counted} that can usually be rebuilt` : 'Nothing there to delete', files };
 }
 
+// Undo: what a change is about to touch is copied first. Nothing is ever thrown
+// away by an undo either: what it replaces is set aside next to the copy.
+const UNDO_LIMIT = { files: 2000, bytes: 100e6, kept: 50 };
+const exists = (file) => !!fs.lstatSync(file, { throwIfNoEntry: false });
+
+function canCopy(paths) {
+  const tally = { files: 0, bytes: 0 };
+  try {
+    for (const file of paths.filter(exists)) measure(file, tally);
+  } catch {
+    return false;
+  }
+  return tally.files < UNDO_LIMIT.files && tally.bytes <= UNDO_LIMIT.bytes;
+}
+
+const copy = (from, to) => fs.cpSync(from, to, { recursive: true, force: true, verbatimSymlinks: true });
+
+function snapshot(root, paths) {
+  if (!paths.length || !canCopy(paths)) return null;
+  try {
+    const all = path.join(root, 'undo');
+    const id = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const folder = path.join(all, id);
+    fs.mkdirSync(folder, { recursive: true });
+    const entries = paths.map((file, i) => {
+      if (!exists(file)) return { path: file, copy: null };
+      copy(file, path.join(folder, String(i)));
+      return { path: file, copy: String(i) };
+    });
+    fs.writeFileSync(path.join(folder, 'undo.json'), JSON.stringify(entries));
+    // Only the app's own old copies are cleared out.
+    for (const old of fs.readdirSync(all).sort().slice(0, -UNDO_LIMIT.kept)) fs.rmSync(path.join(all, old), { recursive: true, force: true });
+    return id;
+  } catch (error) {
+    console.warn('No undo for this change', error.message);
+    return null;
+  }
+}
+
+function restore(root, id) {
+  if (!/^\d+-[0-9a-f]{8}$/.test(id)) throw new Error('There is nothing to undo.');
+  const folder = path.join(root, 'undo', id);
+  const list = path.join(folder, 'undo.json');
+  if (!exists(list)) throw new Error('This was already undone, or its copy is too old.');
+  const entries = JSON.parse(fs.readFileSync(list, 'utf8'));
+  entries.forEach((entry, i) => {
+    const now = exists(entry.path);
+    if (now) copy(entry.path, path.join(folder, `replaced-${i}`));
+    if (entry.copy !== null) {
+      fs.mkdirSync(path.dirname(entry.path), { recursive: true });
+      copy(path.join(folder, entry.copy), entry.path);
+    } else if (now) {
+      fs.rmSync(entry.path, { force: true }); // a file the change made; its copy is kept
+    }
+  });
+  fs.renameSync(list, path.join(folder, 'done.json'));
+  return entries.map((entry) => entry.path);
+}
+
+// The files a delete command is about to remove, when that can be worked out.
+function doomed(command, workspace) {
+  const names = deleteTargets(command);
+  if (!names) return [];
+  const found = names.map((name) => expand(name, workspace));
+  return found.some((list) => !list) ? [] : [...new Set(found.flat())].filter(exists);
+}
+
 const LOOKS = /^\s*(dir|ls|pwd|echo|cat|type|whoami|hostname|date|get-(date|childitem|content|location|process|item)|git\s+(status|log|diff|branch)|(node|npm|git|python)\s+(--version|-v))(\s[^;&|>`$()]*)?$/i;
 function risk(command) {
   const found = RISKS.find(([, , pattern]) => pattern.test(command));
@@ -253,13 +321,19 @@ function end(child) {
 function exec(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     // Its own process group on macOS and Linux, so the whole tree can be ended.
-    const { timeout, group = 'agent', ...rest } = options;
+    const { timeout, group = 'agent', onData, onSpawn, ...rest } = options;
     const child = spawn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...rest });
     running.set(child, group);
     let output = '';
-    const add = (chunk) => { if (output.length < LIMIT * 2) output += chunk; };
-    child.stdout?.on('data', add);
-    child.stderr?.on('data', add);
+    const add = (chunk) => {
+      const text = String(chunk);
+      if (output.length < LIMIT * 2) output += text;
+      onData?.(text);
+    };
+    child.stdout?.setEncoding('utf8').on('data', add);
+    child.stderr?.setEncoding('utf8').on('data', add);
+    child.stdin?.on('error', () => {}); // the program may end before reading
+    onSpawn?.(child);
     const limit = options.timeout || 60000;
     const timer = setTimeout(() => { end(child); add(`\n[stopped after ${limit / 1000} seconds]`); }, limit);
     child.once('error', (error) => { clearTimeout(timer); running.delete(child); reject(error); });
@@ -411,29 +485,35 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       if (fs.statSync(full).size > 2e6) throw new Error('The file is larger than 2 MB.');
       return part(fs.readFileSync(full, 'utf8'), offset);
     },
-    async write_file({ path: at, content }) {
+    async write_file({ path: at, content }, made) {
       changes();
       if (typeof content !== 'string') throw new Error('write_file needs "content".');
       const { full, inside } = locate(String(at));
       const before = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
       await allow(state.mode === 'review' || !inside, { title: before === null ? 'Create a file' : 'Change a file', text: full, before, after: content });
       // A replaced file is kept, so no change loses anything.
-      if (before !== null) {
-        fs.mkdirSync(backups, { recursive: true });
-        fs.copyFileSync(full, path.join(backups, `${Date.now()}-${path.basename(full)}`));
-      }
+      made.undo = snapshot(backups, [full]);
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content);
       return `Wrote ${content.length} characters to ${full}`;
     },
-    async run_command({ command }) {
+    async run_command({ command }, made) {
       changes();
       const text = String(command || '').trim();
       if (!text) throw new Error('run_command needs "command".');
       if (wipesDrive(text)) throw new Error('Refused: OmniChat does not format or wipe drives.');
       const { full } = locate('.');
       const graded = risk(text);
-      await allow(true, { title: 'Run a command', text, risk: graded.reason === 'Deletes files or data' ? deleteRisk(text, full) : graded });
+      let shown = graded;
+      let targets = [];
+      if (graded.reason === 'Deletes files or data') {
+        shown = deleteRisk(text, full);
+        targets = doomed(text, full);
+        const note = targets.length && canCopy(targets) ? 'Can be undone in the chat.' : 'No undo for this one.';
+        shown = { ...shown, reason: `${shown.reason.replace(/\.$/, '')}. ${note}` };
+      }
+      await allow(true, { title: 'Run a command', text, risk: shown });
+      made.undo = snapshot(backups, targets);
       const result = await exec(...shellCommand(text), { cwd: full, stdio: ['ignore', 'pipe', 'pipe'] });
       return `Exit code ${result.code}\n${result.output}`;
     },
@@ -473,9 +553,10 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
   };
 
   async function call(name, args = {}) {
+    const made = {};
     try {
       if (state.mode === 'off') throw new Error('Tools are turned off.');
-      if (Object.hasOwn(run, name)) return { ok: true, output: clip(String(await run[name](args || {}))) };
+      if (Object.hasOwn(run, name)) return { ok: true, output: clip(String(await run[name](args || {}, made))), ...(made.undo ? { undo: made.undo } : {}) };
       const match = (await servers()).find(({ server, tool }) => `${server}__${tool.name}` === name);
       if (!match) throw new Error(`There is no tool called ${name}.`);
       const json = JSON.stringify(args, null, 2);
@@ -485,6 +566,16 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       const result = await clients.get(match.server).request('tools/call', { name: match.tool.name, arguments: args }, 60000);
       const output = (result.content || []).map((c) => c.text ?? `[${c.type}]`).join('\n');
       return { ok: !result.isError, output: clip(output) };
+    } catch (error) {
+      // A change that failed partway can still be undone.
+      return { ok: false, output: error.message, ...(made.undo ? { undo: made.undo } : {}) };
+    }
+  }
+
+  // Pressed by the user in the chat; it only puts back what a tool changed.
+  function undo(id) {
+    try {
+      return { ok: true, files: restore(backups, String(id)) };
     } catch (error) {
       return { ok: false, output: error.message };
     }
@@ -519,7 +610,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
 
   const cancel = () => stopAll('agent');
 
-  return { info, set, list, call, close, cancel };
+  return { info, set, list, call, close, cancel, undo };
 }
 
-module.exports = { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, parseServers, MODES };
+module.exports = { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, parseServers, snapshot, restore, doomed, MODES };

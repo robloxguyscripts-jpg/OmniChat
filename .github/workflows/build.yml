@@ -49,6 +49,29 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx electron --no-sandbox test/runner.js; else npx electron test/runner.js; fi
 
+      # A real server and a very small model, on all three systems.
+      - name: Test a real Ollama model
+        shell: bash
+        env:
+          OMNI_OLLAMA: '1'
+        run: |
+          case "$RUNNER_OS" in
+            Linux) curl -fsSL https://ollama.com/install.sh | sh ;;
+            macOS) brew install ollama && (ollama serve > ollama.log 2>&1 &) ;;
+            Windows)
+              curl -fsSL -o ollama.zip https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip
+              7z x -y -oollama ollama.zip > /dev/null
+              export PATH="$PWD/ollama:$PATH"
+              (ollama serve > ollama.log 2>&1 &) ;;
+          esac
+          for i in $(seq 60); do curl -fs http://127.0.0.1:11434/api/tags > /dev/null && break; sleep 1; done
+          ollama pull smollm2:135m
+          case "$RUNNER_OS" in
+            Linux) ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/ollama.js ;;
+            macOS) ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/ollama.js ;;
+            Windows) ROOT=dist/win-unpacked/resources/app.asar npx electron test/ollama.js ;;
+          esac
+
       - name: Test key encryption with a keyring (Linux)
         if: runner.os == 'Linux'
         run: |

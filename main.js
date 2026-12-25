@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net, systemPreferences, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net, systemPreferences, screen, clipboard, Notification } = require('electron');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -11,6 +11,7 @@ const { createRunner } = require('./runner');
 const { guard } = require('./webguard');
 const { createHash } = require('node:crypto');
 const vault = require('./vault');
+const selection = require('./selection');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -37,6 +38,8 @@ const ROUTES = {
   '/src/extras.js': 'src/extras.js',
   '/src/documents.js': 'src/documents.js',
   '/src/tools.js': 'src/tools.js',
+  '/src/projects.js': 'src/projects.js',
+  '/src/schedule.js': 'src/schedule.js',
   '/vendor/pdf.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.min.mjs',
   '/vendor/pdf.worker.mjs': 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   '/vendor/mammoth.js': 'node_modules/mammoth/mammoth.browser.min.js',
@@ -105,6 +108,7 @@ const isLinux = process.platform === 'linux';
 // the older combination stays registered beside it.
 const HOTKEY = isMac ? 'Command+Space' : isLinux ? 'Super+Space' : 'Alt+Space';
 const BACKUP_HOTKEY = 'CommandOrControl+Shift+Space';
+const ASK_HOTKEY = 'Alt+Shift+Space';
 
 function showWindow() {
   if (!mainWindow) return;
@@ -117,6 +121,27 @@ function showWindow() {
 function toggleWindow() {
   if (mainWindow?.isVisible() && mainWindow.isFocused()) mainWindow.minimize();
   else showWindow();
+}
+
+// Opens with whatever is highlighted in the app that was in front.
+let capturing = false;
+async function askSelection() {
+  if (capturing || !mainWindow) return;
+  capturing = true;
+  try {
+    let text = '';
+    let note = '';
+    // macOS only lets an app press Copy once it is allowed under Accessibility.
+    if (isMac && !systemPreferences.isTrustedAccessibilityClient(true)) note = 'Allow OmniChat under System Settings, Privacy and Security, Accessibility, then try again.';
+    else if (!mainWindow.isFocused()) text = await selection.capture({ clipboard, platform: process.platform });
+    showWindow();
+    mainWindow.webContents.send('ask:selection', { text, note });
+  } catch (error) {
+    console.warn('Could not read the selection', error.message);
+    showWindow();
+  } finally {
+    capturing = false;
+  }
 }
 
 function createTray() {
@@ -324,6 +349,12 @@ handleWindowControl('window:toggle-pin', (win) => {
 handleWindowControl('window:close', (win) => win.close());
 handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('auth:browser', () => signInWithBrowser());
+handleWindowControl('app:notify', (win, title, body) => {
+  if (win.isFocused() || !Notification.isSupported()) return;
+  const note = new Notification({ title: String(title).slice(0, 80), body: String(body).slice(0, 200), icon: ICON });
+  note.on('click', showWindow);
+  note.show();
+});
 
 // Key encryption for the app's own page. Answered in step, as saving is.
 for (const [channel, action] of [['vault:seal', vault.seal], ['vault:open', vault.open]]) {
@@ -421,8 +452,18 @@ handleWindowControl('code:run', async (_win, request) => {
     if (!await askUser({ title: 'Run this code', text: code, risk: { level: 'medium', reason: 'Runs on your computer, not in a sandbox' } }, 'code')) return asked === stops.code ? { ok: false, output: 'Not run.' } : stopped;
     allowedCode.add(key);
   }
-  return asked === stops.code ? getRunner().run(lang, code) : stopped;
+  if (asked !== stops.code) return stopped;
+  // Shown as it arrives; a program printing without end is cut off.
+  let sent = 0;
+  const onData = (text) => {
+    if (sent < 200000) mainWindow?.webContents.send('code:output', text);
+    sent += text.length;
+  };
+  return getRunner().run(lang, code, { onData });
 });
+handleWindowControl('code:input', (_win, text) => getRunner().input(String(text).slice(0, 10000)));
+handleWindowControl('code:end', () => getRunner().endInput());
+handleWindowControl('agent:undo', (_win, id) => getAgent().undo(String(id)));
 handleWindowControl('code:download', async (_win, lang) => {
   try {
     await getRunner().download(String(lang), (value, unit) => mainWindow?.webContents.send('code:progress', `${value}${unit}`));
@@ -486,7 +527,8 @@ ipcMain.handle('app:configure', (event, options) => {
       hotkeyOk = globalShortcut.register(BACKUP_HOTKEY, toggleWindow) || hotkeyOk;
     }
   }
-  return { hotkeyOk };
+  const askOk = options?.ask === true && globalShortcut.register(ASK_HOTKEY, askSelection);
+  return { hotkeyOk, askOk };
 });
 
 if (!app.requestSingleInstanceLock()) {

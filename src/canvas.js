@@ -52,8 +52,19 @@ function runView() {
   const view = document.createElement('div');
   view.className = 'run';
   view.innerHTML = `<div class="run-bar"><button class="btn primary" data-run>${button('play', 'Run')}</button>
-    <button class="btn" data-get hidden></button><span class="run-note">Runs on this computer. Input is not supported.</span></div>
-    <pre class="run-out"></pre>`;
+    <button class="btn" data-get hidden></button><span class="run-note">Runs on this computer.</span></div>
+    <pre class="run-out"></pre>
+    <form class="run-input" hidden><i class="ph ph-caret-right"></i><input type="text" placeholder="Type input for the program, then press Enter" spellcheck="false" autocomplete="off">
+    <button class="icon-btn" title="Send"><i class="ph ph-paper-plane-right"></i></button><button type="button" class="icon-btn" data-end title="End input"><i class="ph ph-sign-out"></i></button></form>`;
+  view.querySelector('.run-input').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const field = event.target.querySelector('input');
+    if (!busy) return;
+    window.omni.code.input(`${field.value}\n`);
+    append(`${field.value}\n`); // a pipe does not echo what was typed
+    field.value = '';
+  });
+  view.querySelector('[data-end]').addEventListener('click', () => window.omni.code.endInput());
   view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : runCode()));
   view.querySelector('[data-get]').addEventListener('click', download);
   return view;
@@ -63,7 +74,19 @@ function setBusy(value, text) {
   busy = value;
   const run = $('#canvasStage [data-run]');
   if (run) run.innerHTML = value ? button('stop-circle', 'Stop') : button('play', 'Run');
+  const input = $('#canvasStage .run-input');
+  if (input) input.hidden = !value;
   if (text !== undefined) show(text);
+}
+
+let live = false; // output has started to arrive
+function append(text) {
+  const out = $('#canvasStage .run-out');
+  if (!out || !busy) return;
+  if (!live) out.textContent = '';
+  live = true;
+  out.textContent += text;
+  out.scrollTop = out.scrollHeight;
 }
 
 const show = (text) => {
@@ -76,6 +99,7 @@ async function runCode() {
   if (!window.omni?.code) return show('Running code needs the desktop app.');
   const view = $('#canvasStage .run');
   const mine = ++job;
+  live = false;
   setBusy(true, /^c/.test(language) ? 'Compiling and running. The first build can take a few minutes.' : 'Running...');
   const result = await window.omni.code.run(language, $('#canvasCode').value).catch((error) => ({ ok: false, output: error.message }));
   if (mine !== job) return;
@@ -189,6 +213,7 @@ export function initCanvas(prefs, savePrefs, copyText) {
   });
   $('#canvasReload').addEventListener('click', () => (kind === 'run' ? runCode() : refresh()));
   window.omni?.code?.onProgress((text) => { if (getting && getting === $('#canvasStage .run')) show(`Downloading... ${text}`); });
+  window.omni?.code?.onOutput(append);
   $('#canvasCopy').addEventListener('click', (event) => copyText(event.currentTarget, $('#canvasCode').value));
   $('#canvasClose').addEventListener('click', () => setCanvasOpen(false));
 }

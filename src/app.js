@@ -1,6 +1,8 @@
 import * as store from './store.js';
-import { availableTools, unlessStopped, toolPrompt, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, MAX_STEPS } from './tools.js';
-import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts } from './providers.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, MAX_STEPS } from './tools.js';
+import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama } from './providers.js';
+import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
+import { due, dayKey } from './schedule.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
@@ -47,6 +49,8 @@ const HEAVY = '<span class="heavy">drains free credit fast</span>';
 const canSee = (entry) => entry.images ?? supportsImages(entry.model);
 
 const activeChat = () => chats.find((c) => c.id === activeId) || null;
+// A scheduled prompt answering in another chat does not hold this one up.
+const isBusy = () => [...streams.values()].some((s) => !s.background || s.chatId === activeId);
 
 /* ---------- persistence and feedback ---------- */
 
@@ -131,7 +135,11 @@ function toggleModelMenu(open, slot = 'A') {
   const { suffix } = SLOTS[slot];
   const menu = $(`#modelMenu${suffix}`);
   const next = open ?? !menu.classList.contains('open');
-  if (next) renderModelMenu(slot);
+  if (next) {
+    renderModelMenu(slot);
+    // Ollama may have been started or given a new model since.
+    loadOllama(settings.ollamaUrl).then(() => { if (menu.classList.contains('open')) renderModelMenu(slot); });
+  }
   menu.classList.toggle('open', next);
   $(`#modelPill${suffix}`).setAttribute('aria-expanded', String(next));
 }
@@ -143,7 +151,7 @@ function updateStatus() {
   let state = 'ready';
   let label = 'Ready';
   if (streams.size) [state, label] = ['busy', 'Generating'];
-  else if (!navigator.onLine && models.some((m) => m.provider !== 'custom')) [state, label] = ['off', 'Offline'];
+  else if (!navigator.onLine && models.some((m) => !['custom', 'ollama'].includes(m.provider))) [state, label] = ['off', 'Offline'];
   else if (!window.puter?.ai && models.some((m) => m.provider === 'puter')) [state, label] = ['off', 'Puter.js not loaded'];
   $('#status').dataset.state = state;
   $('#status').title = label;
@@ -175,7 +183,9 @@ function dayLabel(time) {
 
 function renderSidebar() {
   const query = $('#searchInput').value.trim().toLowerCase();
+  const project = currentProject();
   const visible = chats
+    .filter((c) => !project || c.project === project.id)
     .filter((c) => !query || c.title.toLowerCase().includes(query)
       || c.messages.some((m) => m.content.toLowerCase().includes(query)))
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
@@ -270,7 +280,7 @@ function removeChat(id) {
 }
 
 function deleteChat(id) {
-  if ([...streams.values()].some((s) => s.chatId === id)) stopStream();
+  streams.forEach((s) => { if (s.chatId === id) s.controller.abort(); });
   chats = chats.filter((c) => c.id !== id);
   confirmDeleteId = null;
   persist();
@@ -479,7 +489,7 @@ function scrollToBottom() {
 
 function updateSendButton() {
   const button = $('#sendBtn');
-  const busy = streams.size > 0;
+  const busy = isBusy();
   button.classList.toggle('stop', busy);
   button.title = busy ? 'Stop (Esc)' : 'Send';
   const icon = busy ? 'ph-stop-circle' : 'ph-arrow-circle-up';
@@ -490,7 +500,7 @@ function updateSendButton() {
 }
 
 function stopStream() {
-  streams.forEach((s) => s.controller.abort());
+  streams.forEach((s) => { if (!s.background || s.chatId === activeId) s.controller.abort(); });
 }
 
 function systemPrompt() {
@@ -510,13 +520,14 @@ function historyFor(chat, reply, entry) {
     .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? stripThoughts(m.content) + toolMemory(m.tools) : m.content, m.files), images: vision ? m.images : undefined }))
     .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
-  const system = [systemPrompt(), folder].filter(Boolean).join('\n\n');
+  const system = [systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
   if (system) history.unshift({ role: 'system', content: system });
   return history;
 }
 
-async function run(chat, reply, entry) {
-  const state = { chatId: chat.id, controller: new AbortController(), shown: 0 };
+// only names the tools a run may use: a scheduled one gets no way to change things.
+async function run(chat, reply, entry, { only, background } = {}) {
+  const state = { chatId: chat.id, controller: new AbortController(), shown: 0, background };
   const { signal } = state.controller;
   streams.set(reply.id, state);
   if (chat.id === activeId) refreshFull(reply);
@@ -546,7 +557,8 @@ async function run(chat, reply, entry) {
   try {
     const messages = historyFor(chat, reply, entry);
     // Arena only compares answers, so neither side gets to act.
-    const tools = reply.arena ? [] : await unlessStopped(availableTools(), signal);
+    const offered = reply.arena ? [] : await unlessStopped(availableTools(), signal);
+    const tools = only ? offered.filter((t) => only.includes(t.name)) : offered;
     if (tools.length) {
       if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
       messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
@@ -560,6 +572,7 @@ async function run(chat, reply, entry) {
         messages,
         signal,
         temperature: prefs.useTemperature ? prefs.temperature : undefined,
+        tools: nativeTools(tools),
         onText: (text) => {
           if (signal.aborted) return;
           raw += text;
@@ -580,13 +593,14 @@ async function run(chat, reply, entry) {
       const done = { name: call.name, summary: summarize(call) };
       (reply.tools ||= []).push(done);
       refreshFull(reply);
-      const result = call.broken
-        ? { ok: false, output: 'The tool call was not valid JSON. Send it again.' }
+      // Only what was offered may run, whatever the model asks for.
+      const result = call.broken || !tools.some((t) => t.name === call.name)
+        ? { ok: false, output: call.broken ? 'The tool call was not valid JSON. Send it again.' : `The tool ${call.name} is not available here. Use only the listed tools.` }
         : await unlessStopped(window.omni.agent.call(call.name, call.args), signal).catch((error) => {
           Object.assign(done, { ok: false, output: 'Stopped' });
           throw error;
         });
-      Object.assign(done, { ok: result.ok, output: result.output.slice(0, 600) });
+      Object.assign(done, { ok: result.ok, output: result.output.slice(0, 600), ...(result.undo ? { undo: result.undo } : {}) });
       persist();
       refreshFull(reply);
       if (signal.aborted) throw new Error('Stopped');
@@ -649,6 +663,29 @@ function generate(chat, only) {
   replies.forEach((reply, i) => run(chat, reply, entries[i]));
 }
 
+// Runs a scheduled prompt in a chat of its own, without leaving the one open.
+async function runSchedule(schedule) {
+  const entry = listModels(settings).find((m) => m.id === schedule.model) || currentModel();
+  const chat = { id: store.uid(), title: `${schedule.title} · ${new Date().toLocaleDateString()}`, createdAt: Date.now(), updatedAt: Date.now(), messages: [{ id: store.uid(), role: 'user', content: schedule.prompt }] };
+  const reply = { id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id };
+  chat.messages.push(reply);
+  chats.push(chat);
+  persist();
+  renderSidebar();
+  toast(`Running "${schedule.title}"`);
+  await run(chat, reply, entry, { only: ['web_search', 'web_fetch'], background: true });
+  window.omni?.notify(schedule.title, reply.error || reply.content.replace(/[#*`>]/g, ''));
+}
+
+function checkSchedules() {
+  const now = new Date();
+  for (const schedule of prefs.schedules.filter((s) => due(s, now))) {
+    schedule.last = dayKey(now);
+    persistPrefs();
+    runSchedule(schedule);
+  }
+}
+
 function launch() {
   const button = $('#sendBtn');
   button.classList.remove('launch');
@@ -660,12 +697,12 @@ function send() {
   const input = $('#input');
   const content = input.value.trim();
   if (!content && !attachments.length) return;
-  if (streams.size) return toast('A reply is still generating. Press Esc to stop it first.');
+  if (isBusy()) return toast('A reply is still generating. Press Esc to stop it first.');
 
   let chat = activeChat();
   if (!chat) {
     const title = content.replace(/\s+/g, ' ').slice(0, 48) || attachments[0].name;
-    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [], folder: pendingFolder || undefined };
+    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [], folder: pendingFolder || undefined, project: currentProject()?.id };
     pendingFolder = null;
     chats.push(chat);
     activeId = prefs.activeChatId = chat.id;
@@ -687,7 +724,7 @@ function send() {
 
 function regenerate(messageId, chosen) {
   const chat = activeChat();
-  if (streams.size) return toast('Stop the current reply first.');
+  if (isBusy()) return toast('Stop the current reply first.');
   let index = chat.messages.findIndex((m) => m.id === messageId);
   if (index < 0) return;
   const old = chat.messages[index];
@@ -717,7 +754,8 @@ function fork(messageId) {
   const copy = {
     id: store.uid(), title: `${chat.title} (branch)`, createdAt: Date.now(), updatedAt: Date.now(),
     messages: structuredClone(chat.messages.slice(0, end).filter((m) => !streams.has(m.id))),
-    folder: structuredClone(chat.folder)
+    folder: structuredClone(chat.folder),
+    project: chat.project
   };
   chats.push(copy);
   persist();
@@ -727,7 +765,7 @@ function fork(messageId) {
 
 function saveEdit(messageId) {
   const chat = activeChat();
-  if (streams.size) return toast('Stop the current reply first.');
+  if (isBusy()) return toast('Stop the current reply first.');
   const index = chat.messages.findIndex((m) => m.id === messageId);
   const value = $(`.message[data-id="${messageId}"] .edit-input`).value.trim();
   const message = chat.messages[index];
@@ -947,6 +985,7 @@ function closeOverlays() {
   $('#settingsOverlay').classList.remove('open');
   $('#catalogOverlay').classList.remove('open');
   $('#toolOverlay').classList.remove('open');
+  $('#projectOverlay').classList.remove('open');
   retryId = null;
   setDrawer(false);
   closeMenus();
@@ -963,6 +1002,8 @@ function commands() {
   }
   return [
     { group: 'Actions', icon: 'ph-toolbox', label: 'Prompt library', run: () => openToolbox('prompts') },
+    { group: 'Actions', icon: 'ph-clock', label: 'Scheduled prompts', run: () => openToolbox('schedule') },
+    { group: 'Actions', icon: 'ph-folders', label: 'Project folders', run: () => { if (prefs.sidebarCollapsed) toggleSidebar(); toggleProjectMenu(true); } },
     { group: 'Actions', icon: 'ph-floppy-disk', label: 'Backup and restore', run: () => openToolbox('backup') },
     { group: 'Actions', icon: 'ph-trophy', label: 'Arena ranking', run: () => openToolbox('ranking') },
     { group: 'Actions', icon: 'ph-app-window', label: 'Hotkey, tray and updates', run: () => openToolbox('app') },
@@ -1042,6 +1083,13 @@ async function checkKey(row) {
   const button = row.querySelector('button');
   const values = {};
   for (const name of Object.keys(store.DEFAULT_SETTINGS)) values[name] = form.elements[name].value.trim();
+  if (provider === 'ollama') {
+    status.textContent = 'Looking…';
+    const { running, models } = await loadOllama(values.ollamaUrl);
+    status.textContent = !running ? 'Ollama is not answering there. Is it running?'
+      : models.length ? `Found ${models.join(', ')}. Pick one in the model menu.` : 'Ollama is running but has no models yet.';
+    return renderModelPill();
+  }
   if (provider === 'custom' ? !values.customBase : !values[`${provider}Key`]) {
     status.textContent = provider === 'custom' ? 'Enter the base URL first.' : 'Enter a key first.';
     return;
@@ -1296,15 +1344,24 @@ $('#thread').addEventListener('click', (event) => {
     togglePreview(button);
   } else if (action === 'regenerate') {
     regenerate(id);
+  } else if (action === 'undo') {
+    const step = message.tools.find((t) => t.undo === button.dataset.undo);
+    window.omni.agent.undo(step.undo).then((result) => {
+      if (!result?.ok) return toast(result?.output || 'It could not be undone.');
+      step.undone = true;
+      persist();
+      refreshFull(message);
+      toast('Undone');
+    });
   } else if (action === 'retry-with') {
-    if (streams.size) return toast('Stop the current reply first.');
+    if (isBusy()) return toast('Stop the current reply first.');
     openPalette(id);
   } else if (action === 'fallback') {
     regenerate(id, fallbackEntry(message));
   } else if (action === 'vote') {
     vote(message);
   } else if (action === 'edit') {
-    if (streams.size) return toast('Stop the current reply first.');
+    if (isBusy()) return toast('Stop the current reply first.');
     const previous = activeChat().messages.find((m) => m.id === editingId);
     editingId = id;
     if (previous) refreshMessage(previous);
@@ -1351,7 +1408,7 @@ $('#input').addEventListener('keydown', (event) => {
     send();
   }
 });
-$('#sendBtn').addEventListener('click', () => (streams.size ? stopStream() : send()));
+$('#sendBtn').addEventListener('click', () => (isBusy() ? stopStream() : send()));
 
 $('#attachBtn').addEventListener('click', () => $('#fileInput').click());
 $('#folderBtn').addEventListener('click', () => $('#folderInput').click());
@@ -1372,7 +1429,7 @@ $('#attachments').addEventListener('click', (event) => {
   renderAttachments();
 });
 document.addEventListener('paste', (event) => {
-  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay', '#toolOverlay'].some(isOpen)) return;
+  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay', '#toolOverlay', '#projectOverlay'].some(isOpen)) return;
   const files = [...(event.clipboardData?.files || [])];
   if (!files.length) return; // plain text pastes normally
   event.preventDefault();
@@ -1467,8 +1524,9 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
-    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
+    if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();
+      toggleProjectMenu(false);
       $('#input').focus();
     } else {
       stopStream();
@@ -1521,6 +1579,30 @@ initVoice({
     updateSendButton();
   }
 });
+initProjects({
+  prefs,
+  persistPrefs,
+  persist,
+  toast,
+  closeOverlays,
+  renderSidebar,
+  activeChat,
+  chats: () => chats
+});
+loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
+window.omni?.onAsk(({ text, note }) => {
+  if (note) return toast(note);
+  if (!text) return $('#input').focus();
+  newChat();
+  const input = $('#input');
+  input.value = `"""\n${text}\n"""\n\n${input.value}`;
+  autosize();
+  updateSendButton();
+  input.setSelectionRange(input.value.length, input.value.length);
+});
+// Puter.js needs a moment to load before a prompt that is already due can run.
+setTimeout(checkSchedules, 5000);
+setInterval(checkSchedules, 30000);
 applyArena();
 applySidebar();
 renderModelPill();
@@ -1541,10 +1623,14 @@ initExtras({
   toast,
   stop: stopStream,
   closeOverlays,
+  projects: allProjects,
+  model: () => currentModel(),
+  runSchedule,
   chats: () => chats,
   settings: () => settings,
-  restore(incoming, nextPrefs, keys) {
-    stopStream();
+  restore(incoming, nextPrefs, keys, projects) {
+    streams.forEach((s) => s.controller.abort());
+    mergeProjects(projects);
     const byId = new Map(chats.map((c) => [c.id, c]));
     for (const chat of incoming) {
       if (!byId.has(chat.id) || chat.updatedAt > byId.get(chat.id).updatedAt) byId.set(chat.id, chat);

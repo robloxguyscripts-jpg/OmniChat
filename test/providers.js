@@ -75,6 +75,44 @@ async function inPage() {
     const list = await listProviderModels(provider, settings);
     results.push([`${provider} model list`, list.join() === 'chat-a' || list.join()]);
   }
+  // Tools: native calls come out in the written form, and the errors providers
+  // raise when a model and the request disagree about tools are recovered from.
+  const tools = [{ name: 'web_search', description: 'Search', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
+  const written = '<tool_call>{"name":"web_search","arguments":{"query":"x"}}</tool_call>';
+  const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+  const ask = async (provider, list = tools) => {
+    let text = '';
+    try {
+      await streamChat({ entry: { provider, model: 'm', source: provider }, settings, tools: list, messages: [{ role: 'user', content: 'hi' }], signal: new AbortController().signal, onText: (t) => { text += t; } });
+    } catch (error) {
+      text = `ERROR ${error.message}`;
+    }
+    return text;
+  };
+  const native = { choices: [{ message: { content: null, tool_calls: [{ function: { name: 'web_search', arguments: '{"query":"x"}' } }] }, finish_reason: 'tool_calls' }] };
+  let sent;
+  for (const provider of ['openrouter', 'groq', 'custom', 'ollama']) {
+    window.fetch = (_url, options) => { sent = JSON.parse(options.body); return reply(native); };
+    const got = await ask(provider);
+    results.push([`${provider} native tool call`, (got === written && sent.tools[0].function.name === 'web_search') || got]);
+  }
+  window.fetch = () => reply({ candidates: [{ content: { parts: [{ functionCall: { name: 'web_search', args: { query: 'x' } } }] }, finishReason: 'STOP' }] });
+  results.push(['gemini native tool call', (await ask('gemini')) === written]);
+  window.fetch = () => reply({ error: { message: 'Tool choice is none, but model called a tool', code: 'tool_use_failed', failed_generation: '{"name": "functions.web_search", "arguments": {"query": "x"}}' } }, 400);
+  const recovered = await ask('groq');
+  results.push(['a rejected call is recovered', recovered === written || recovered]);
+  window.fetch = (_url, options) => (JSON.parse(options.body).messages[0].content.includes('No tools or functions') ? reply({ choices: [{ message: { content: 'plain' }, finish_reason: 'stop' }] })
+    : reply({ error: { message: 'Tool choice is none, but model called a tool' } }, 400));
+  const plain = await ask('groq', []);
+  results.push(['with no tools it is told to answer in text', plain === 'plain' || plain]);
+  window.fetch = (_url, options) => (JSON.parse(options.body).tools ? reply({ error: { message: 'registry.ollama.ai/library/gemma does not support tools' } }, 400)
+    : reply({ choices: [{ message: { content: 'plain' }, finish_reason: 'stop' }] }));
+  const without = await ask('ollama');
+  results.push(['a model without tools still answers', without === 'plain' || without]);
+  window.puter.ai.chat = async (_messages, options) => (async function* () { yield { type: 'tool_use', name: 'web_search', input: { query: 'x' } }; sent = options; })();
+  const fromPuter = await ask('puter');
+  results.push(['puter native tool call', (fromPuter === written && sent.tools.length === 1) || fromPuter]);
+
   window.fetch = () => Promise.resolve(new Response('{"error":{"message":"API key not valid"}}', { status: 400 }));
   const refused = await listProviderModels('gemini', settings).then(() => 'no error', (e) => e.message);
   results.push(['bad key is reported', refused.includes('API key not valid') || refused]);
