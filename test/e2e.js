@@ -134,7 +134,7 @@ async function run(win) {
   await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'n',ctrlKey:true,bubbles:true}));await wait(600);`);
   check('rotating greeting', await js(`const a=$('.greeting').innerText;await wait(5200);return $('.greeting').innerText!==a || a`));
   await shot('home');
-  check('splash gone', await js(`return getComputedStyle($('#splash')).visibility==='hidden' || getComputedStyle($('#splash')).opacity`));
+  check('splash gone', await js(`const s=getComputedStyle($('#splash'));return s.display==='none' || s.visibility==='hidden' || s.opacity`));
   check('tools default to asking', await js(`return $('#agentLabel').textContent==='Tools: Ask first' || $('#agentLabel').textContent`));
   await send('write a note');
   await wait(3500);
