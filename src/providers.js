@@ -49,7 +49,7 @@ export function describeError(error) {
 
 // How long a reply may stay silent: before the first byte, between chunks, and
 // for the one-piece retry. Without a limit a dead stream spins forever.
-const TIMEOUTS = { first: 90000, local: 180000, idle: 60000, whole: 180000 };
+const TIMEOUTS = { first: 60000, local: 180000, idle: 60000, whole: 120000 };
 const timeouts = () => ({ ...TIMEOUTS, ...window.OMNI_TIMEOUTS });
 
 function watchdog(signal, ms) {
