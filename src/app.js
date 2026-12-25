@@ -415,7 +415,7 @@ function renderThread() {
   if (!chat || !chat.messages.length) {
     thread.innerHTML = `<div class="empty">
       <h1 class="stagger" style="--i:0">What are you working on?</h1>
-      <p class="stagger" style="--i:1">Type below, speak, or paste a screenshot with Ctrl+V.</p>
+      <p class="stagger" style="--i:1">Type below, speak, or paste a screenshot with ${window.omni?.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+V.</p>
       <div class="suggestions">${SUGGESTIONS.map(([icon, title], i) => `<button class="stagger" style="--i:${i + 2}" data-suggestion="${i}"><i class="ph ${icon}"></i>${title}</button>`).join('')}</div>
     </div>`;
   } else {

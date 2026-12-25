@@ -1,6 +1,6 @@
 # OmniChat
 
-A desktop AI chat client for Windows 11, built with Electron. Start chatting with no API key through [Puter.js](https://developer.puter.com/), or add your own keys.
+A desktop AI chat client for Windows, macOS and Linux, built with Electron. Start chatting with no API key through [Puter.js](https://developer.puter.com/), or add your own keys.
 
 **Use Puter.js free credit:** sign in with a Puter account and chat with Claude, Gemini, GPT and Gemma models on its free allowance, with no API key. Heavier models use the credit up faster; [how sign-in works](#signing-in-with-puter).
 
@@ -14,7 +14,20 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 
 ## Download
 
-[**Download OmniChat.exe**](https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest/download/OmniChat.exe) (Windows 10/11, portable). It is not code-signed: if SmartScreen blocks it, choose **More info**, then **Run anyway**.
+| System | File |
+| --- | --- |
+| Windows 10/11 (portable) | [OmniChat.exe](https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest/download/OmniChat.exe) |
+| macOS, Apple silicon | [OmniChat-mac-arm64.dmg](https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest/download/OmniChat-mac-arm64.dmg) |
+| Linux x86_64, any distribution | [OmniChat-linux-x86_64.AppImage](https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest/download/OmniChat-linux-x86_64.AppImage) |
+| Linux, Debian and Ubuntu | [OmniChat-linux-amd64.deb](https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest/download/OmniChat-linux-amd64.deb) |
+
+None of these are signed by a paid developer certificate.
+
+- **Windows:** if SmartScreen blocks it, choose **More info**, then **Run anyway**.
+- **macOS:** drag OmniChat to Applications and open it once. When macOS blocks it, go to **System Settings, Privacy & Security** and choose **Open Anyway**. If it says the app is damaged, run `xattr -cr /Applications/OmniChat.app`. Intel Macs are not supported.
+- **Linux:** make the AppImage executable with `chmod +x OmniChat-linux-x86_64.AppImage`, then run it. On Wayland the global shortcut may not work.
+
+The builds are made and launch-tested by [GitHub Actions](.github/workflows/build.yml).
 
 ## Features
 
@@ -39,9 +52,9 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 - Retry any reply with another model; a failed reply offers a cheaper one
 
 **App**
-- `Ctrl+Shift+Space` opens OmniChat from anywhere; optional keep-in-tray
+- `Ctrl+Shift+Space` opens OmniChat from anywhere (on macOS, use `Cmd` wherever this page says `Ctrl`); optional keep-in-tray on Windows and macOS
 - Backup and restore of chats and preferences
-- **Update** button at the top: downloads the new release, checks its SHA-256 and restarts into it
+- **Update** button at the top: on Windows downloads the new release, checks its SHA-256 and restarts into it; elsewhere opens the releases page
 
 **Chats**
 - Search inside messages with jump to the match, pin, rename, branch, regenerate, edit and resend, export to Markdown
@@ -50,7 +63,7 @@ A desktop AI chat client for Windows 11, built with Electron. Start chatting wit
 
 ## Quick start
 
-You need Windows 10 or 11, [Git](https://git-scm.com/) and [Node.js](https://nodejs.org/) 22 or newer.
+To run from source you need [Git](https://git-scm.com/) and [Node.js](https://nodejs.org/) 22 or newer.
 
 1. Clone the repository.
 
@@ -73,7 +86,7 @@ npm start
 
 There is no hot reload: close the window and run `npm start` again after editing.
 
-4. Build the standalone portable executable.
+4. Build for the system you are on (the Mac build needs a Mac). `npm run dist` makes the Windows exe; on macOS or Linux run `npx electron-builder` instead.
 
 ```powershell
 npm run dist
