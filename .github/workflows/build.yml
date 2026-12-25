@@ -65,6 +65,27 @@ jobs:
           xvfb-run -a node test/launch.js /opt/OmniChat/omnichat shots/linux-deb.png || status=1
           exit $status
 
+      - name: Update itself (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir install && cp dist/OmniChat.exe install/OmniChat.exe
+          node test/update.js exe install/OmniChat.exe dist/OmniChat.exe
+      - name: Update itself (macOS)
+        if: runner.os == 'macOS'
+        run: node test/update.js mac /tmp/OmniChat.app dist/OmniChat-mac-arm64.zip
+      - name: Update itself (Linux AppImage and deb)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p install shim
+          cp dist/OmniChat-linux-x86_64.AppImage install/
+          # No desktop here to show the password prompt, so pkexec is stood in for.
+          printf '#!/bin/sh\nexec sudo "$@"\n' > shim/pkexec && chmod +x shim/pkexec
+          status=0
+          xvfb-run -a node test/update.js appimage install/OmniChat-linux-x86_64.AppImage dist/OmniChat-linux-x86_64.AppImage || status=1
+          PATH="$PWD/shim:$PATH" xvfb-run -a node test/update.js deb /opt/OmniChat/omnichat dist/OmniChat-linux-amd64.deb || status=1
+          exit $status
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

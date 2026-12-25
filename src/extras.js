@@ -195,7 +195,7 @@ function insertPrompt(i) {
   input.focus();
 }
 
-// Downloads the new exe and restarts into it.
+// Downloads the new build and restarts into it.
 async function installUpdate() {
   const button = $('#updateBtn');
   if (button.disabled || !window.omni) return;

@@ -76,7 +76,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - `Ctrl+Shift+Space` opens OmniChat from anywhere (on macOS, use `Cmd` wherever this page says `Ctrl`)
 - Keep running in the tray (Windows and macOS), or pin the window on top
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
-- **One-click updates:** on Windows the **Update** button downloads the new release, checks its SHA-256 and restarts into it; elsewhere it opens the releases page
+- **One-click updates:** the **Update** button downloads the new release from GitHub, checks its SHA-256 and restarts into it on Windows, macOS and Linux. The `.deb` install asks for your password. A copy that cannot replace itself, such as one run from the disk image, opens the releases page instead
 
 ## Quick start
 
@@ -153,7 +153,7 @@ Electron and electron-builder, plain HTML, CSS and JavaScript (no framework), Pu
 OmniChat/
   main.js            window, loopback server, popups, permissions
   preload.js         window controls over IPC
-  updater.js         self-update for the portable exe
+  updater.js         self-update for all platforms
   index.html         markup and Content Security Policy
   src/
     app.js           UI state, chats, streaming, events

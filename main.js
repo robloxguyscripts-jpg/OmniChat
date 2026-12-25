@@ -310,14 +310,14 @@ async function installUpdate(win) {
   updating = true;
   try {
     const fetcher = (url, options) => net.fetch(url, options);
-    const update = await updater.findUpdate(app.getVersion(), fetcher);
+    const target = updater.installTarget({
+      packaged: app.isPackaged, platform: process.platform, arch: process.arch, execPath: process.execPath, env: process.env
+    });
+    const update = await updater.findUpdate(app.getVersion(), fetcher, target?.asset);
     if (!update) return { status: 'latest' };
-    // Only the portable exe knows which file to replace.
-    const exe = process.env.PORTABLE_EXECUTABLE_FILE;
-    if (!exe) return { status: 'manual', version: update.version };
-    const downloaded = `${exe}.update`;
-    await updater.download(update, downloaded, fetcher, (percent) => win.webContents.send('update:progress', percent));
-    await updater.swapAndRestart(downloaded, exe);
+    if (!target) return { status: 'manual', version: update.version };
+    const onProgress = (percent) => win.webContents.send('update:progress', percent);
+    await updater.install(update, target, fetcher, onProgress, process.argv.slice(1));
     saveLogin();
     setTimeout(() => app.quit(), 300);
     return { status: 'restarting' };
