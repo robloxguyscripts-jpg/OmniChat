@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const { isNewer } = require('./updater');
 
 const NAME = 'OmniChat';
 
@@ -21,11 +22,23 @@ function appPath({ packaged, platform, execPath, env }) {
   return execPath.startsWith('/opt/OmniChat/') ? execPath : null;
 }
 
-function windows(target, { desktop, appData, shell }) {
+// Opening an older copy must not take the shortcut back from a newer one.
+function newerElsewhere(link, target, version, shell) {
+  try {
+    const current = shell.readShortcutLink(link);
+    const theirs = /^OmniChat (\d[\d.]*)$/.exec(current.description || '')?.[1];
+    return !!theirs && current.target !== target && fs.existsSync(current.target) && isNewer(theirs, version);
+  } catch {
+    return false;
+  }
+}
+
+function windows(target, { desktop, appData, shell, version }) {
   const made = [];
   for (const folder of [desktop, path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs')]) {
     const link = path.join(folder, `${NAME}.lnk`);
-    const details = { target, cwd: path.dirname(target), description: NAME, icon: target, iconIndex: 0 };
+    if (fs.existsSync(link) && newerElsewhere(link, target, version, shell)) continue;
+    const details = { target, cwd: path.dirname(target), description: `${NAME} ${version}`, icon: target, iconIndex: 0 };
     if (shell.writeShortcutLink(link, fs.existsSync(link) ? 'replace' : 'create', details)) made.push(link);
   }
   return made;

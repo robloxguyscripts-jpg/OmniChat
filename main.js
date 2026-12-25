@@ -379,7 +379,7 @@ if (!app.requestSingleInstanceLock()) {
     // copy that was downloaded by hand.
     try {
       shortcuts.sync({
-        packaged: app.isPackaged, platform: process.platform, execPath: process.execPath, env: process.env,
+        packaged: app.isPackaged, version: app.getVersion(), platform: process.platform, execPath: process.execPath, env: process.env,
         desktop: app.getPath('desktop'), home: app.getPath('home'), appData: app.getPath('appData'),
         userData: app.getPath('userData'), icon: path.join(__dirname, 'assets/icon.png'), shell
       });

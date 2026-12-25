@@ -22,7 +22,7 @@ app.whenReady().then(() => {
       return made;
     };
     const base = {
-      packaged: true, platform: process.platform, desktop: folder('Desktop'), home: folder('home'),
+      packaged: true, version: '2.0.0', platform: process.platform, desktop: folder('Desktop'), home: folder('home'),
       appData: folder('appData'), userData: folder('userData'), icon: path.join(__dirname, '../assets/icon.png'), shell
     };
     if (process.platform === 'win32') folder('appData/Microsoft/Windows/Start Menu/Programs');
@@ -52,6 +52,15 @@ app.whenReady().then(() => {
       const { target, ...where } = copy(version);
       const made = shortcuts.sync({ ...base, ...where });
       check(`${version} copy: ${expected} shortcut(s) point at it`, made.length === expected && made.every((file) => points(file, target)));
+    }
+    if (process.platform === 'win32') {
+      const newest = path.join(root, 'new', 'OmniChat.exe');
+      const older = copy('older');
+      const left = shortcuts.sync({ ...base, execPath: older.execPath, env: older.env, version: '1.9.0' });
+      const kept = shell.readShortcutLink(path.join(base.desktop, 'OmniChat.lnk')).target;
+      check('an older copy leaves the newer shortcut alone', left.length === 0 && kept.toLowerCase() === newest.toLowerCase());
+      fs.rmSync(newest);
+      check('it takes over once the newer copy is gone', shortcuts.sync({ ...base, execPath: older.execPath, env: older.env, version: '1.9.0' }).length === 2);
     }
     check('source runs get no shortcut', shortcuts.sync({ ...base, ...copy('src'), packaged: false }).length === 0);
     check('Exec path is quoted', shortcuts.quote('/a b/$x%') === '"/a b/\\\\$x%%"');

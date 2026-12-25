@@ -78,7 +78,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 ### Desktop app
 - Windows, macOS (Apple silicon) and Linux
 - **Global hotkey:** `Alt+Space` on Windows, `Cmd+Space` on macOS and `Super+Space` on Linux opens OmniChat from anywhere. Where the system keeps that combination for itself (Spotlight on macOS, for example), use `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS)
-- **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux
+- **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux. On Windows an older copy never takes the shortcut from a newer one
 - On macOS, use `Cmd` wherever this page says `Ctrl`
 - Keep running in the tray (Windows and macOS), or pin the window on top
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
