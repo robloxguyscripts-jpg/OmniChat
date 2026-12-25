@@ -133,14 +133,25 @@ fi
 rm -rf "$OMNI_STAGE"
 exec /usr/bin/open -n "$OMNI_TARGET" --args "$@"`;
 
-const RESTART_LINUX = `${WAIT}
+// Whatever this app had open (its sockets, the AppImage's keep-alive pipe) is
+// inherited by the restart script and would be held by the new copy. Only bash
+// can close descriptors above 9.
+const CLOSE_INHERITED = `
+if [ -n "$BASH_VERSION" ]; then
+  for fd in /proc/$$/fd/*; do
+    fd=\${fd##*/}
+    [ "$fd" -gt 2 ] && eval "exec $fd>&-"
+  done 2>/dev/null
+fi`;
+
+const RESTART_LINUX = `${CLOSE_INHERITED}${WAIT}
 exec "$OMNI_TARGET" "$@"`;
 
 function restart(script, env, args) {
   const clean = { ...process.env, OMNI_PID: String(process.pid), ...env };
   // These describe the running AppImage; the next one sets its own.
   for (const name of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete clean[name];
-  return detach('/bin/sh', ['-c', script, 'omnichat-update', ...args], { env: clean, cwd: os.homedir() });
+  return detach(fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh', ['-c', script, 'omnichat-update', ...args], { env: clean, cwd: os.homedir() });
 }
 
 async function installExe(update, target, fetcher, onProgress) {
