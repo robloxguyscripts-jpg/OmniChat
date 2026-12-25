@@ -52,7 +52,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Images** (PNG, JPG, WebP) on models that can read them
 - **PDF and Word** (.docx), plus text and code files
 - **Folder chat:** share a project folder with a chat (build folders and likely secret files are skipped)
-- **Voice input** with live audio bars
+- **Voice input** with live audio bars and a microphone picker under Toolbox, App
 - Character and token estimate as you type
 
 ### Chats
@@ -181,7 +181,7 @@ OmniChat/
 - Reply costs are estimates from text length and list prices, not Puter's billing.
 - At startup the app asks GitHub for the latest release; you can turn that off under Toolbox, App.
 - An internet connection is needed for Puter.js, icons and fonts.
-- Voice input usually falls back to Puter transcription, as Electron lacks a speech recognition backend.
+- Voice input is transcribed through Puter, so it needs a connection and a Puter sign-in.
 - The app serves its UI from `127.0.0.1:47615`; that port must be free.
 - Early release: the UI was checked with a stubbed model and a local test endpoint. Live provider replies have not been verified by automated testing, so bug reports are welcome.
 

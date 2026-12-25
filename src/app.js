@@ -1446,6 +1446,7 @@ initSpotlight();
 initCanvas(prefs, persistPrefs, copy);
 initVoice({
   button: $('#micBtn'),
+  device: () => prefs.mic,
   bars: $('#bars'),
   toast,
   onText: (text) => {

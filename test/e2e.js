@@ -61,6 +61,18 @@ async function run(win) {
   check('hotkey registered', globalShortcut.isRegistered('CommandOrControl+Shift+Space'));
   await js(`$('#updateBanner button').click();$('#toolBtn').click();await wait(300);$('[data-tool="app"]').click();if (window.omni.platform !== 'linux') $('[data-pref="keepInTray"]').click();await wait(300);$('#toolClose').click();`);
 
+  // Voice: a tone stands in for speech, then a silent microphone.
+  await js(`window.puter.ai.speech2txt=async()=>({text:'spoken words'});
+    window.fakeMic=(volume)=>{navigator.mediaDevices.getUserMedia=async()=>{const c=new AudioContext();await c.resume();const o=c.createOscillator(),g=c.createGain(),out=c.createMediaStreamDestination();g.gain.value=volume;o.connect(g).connect(out);o.start();return out.stream;};};`);
+  const speak = (volume) => js(`window.fakeMic(${volume});$('#input').value='';$('#micBtn').click();await wait(700);$('#micBtn').click();await wait(900);return [$('#input').value,$('.toast')?.textContent]`);
+  const heard = await speak(0.8);
+  check('voice to text', heard[0].includes('spoken words') || heard);
+  const silent = await speak(0);
+  check('silent microphone named', (silent[0] === '' && /No sound from/.test(silent[1])) || silent);
+  await js(`$('#input').value='';$('#input').dispatchEvent(new Event('input'));$('#toolBtn').click();await wait(200);$('[data-tool="app"]').click();await wait(400);`);
+  check('microphone picker', await js(`return !!$('[data-mic] option') || $('#toolBody').textContent`));
+  await js(`$('#toolClose').click();`);
+
   await js(`$('#arenaBtn').click();`);
   await send('compare these');
   await js(`$('[data-action="vote"]').click();await wait(300);`);

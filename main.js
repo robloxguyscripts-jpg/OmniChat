@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, session, Tray, globalShortcut, nativeImage, net, systemPreferences } = require('electron');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -277,7 +277,12 @@ function restrictPermissions() {
   const own = (wc) => !!mainWindow && wc === mainWindow.webContents;
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (!own(wc)) return callback(false);
-    if (permission === 'media') return callback(!details.mediaTypes?.includes('video'));
+    if (permission === 'media') {
+      const audioOnly = !details.mediaTypes?.includes('video');
+      // macOS has its own microphone prompt, which has to be asked for.
+      if (audioOnly && isMac) return systemPreferences.askForMediaAccess('microphone').then(callback, () => callback(false));
+      return callback(audioOnly);
+    }
     callback(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
   });
 }

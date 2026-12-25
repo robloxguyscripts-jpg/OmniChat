@@ -60,6 +60,7 @@ export const DEFAULT_PREFS = {
     { id: 'summarize', title: 'summarize', text: 'Summarize the key points in a short list:\n\n' }
   ],
   votes: {},
+  mic: '',
   hotkey: true,
   keepInTray: false,
   autoUpdateCheck: true

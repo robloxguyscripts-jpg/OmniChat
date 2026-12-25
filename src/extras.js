@@ -61,10 +61,23 @@ function renderTool() {
         <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${window.omni?.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+Space</label>
         <label class="check" ${window.omni?.platform === 'linux' ? 'hidden' : ''}><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
         <span id="hotkeyNote"></span></div>
+      <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
+        <label class="pick">Microphone<select data-mic><option value="">System default</option></select></label></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
         <label class="check"><input type="checkbox" data-pref="autoUpdateCheck" ${prefs.autoUpdateCheck ? 'checked' : ''}>Check GitHub for a new version at startup</label>
         <button class="btn" id="updateCheck"><i class="ph ph-arrows-clockwise"></i> Check now</button></div>`;
+    listMicrophones();
   }
+}
+
+// Device names are only given out once the app has microphone permission.
+async function listMicrophones() {
+  const select = $('[data-mic]');
+  if (!select) return;
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && !['default', 'communications'].includes(d.deviceId));
+  devices.forEach((d, i) => select.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId)));
+  select.value = app.prefs.mic;
+  if (select.value !== app.prefs.mic) select.value = '';
 }
 
 /* ---------- native options ---------- */
@@ -283,6 +296,10 @@ export async function initExtras(hooks) {
   });
   body.addEventListener('change', (event) => {
     if (event.target.id === 'backupFile' && event.target.files[0]) return importBackup(event.target.files[0]);
+    if ('mic' in event.target.dataset) {
+      app.prefs.mic = event.target.value;
+      return app.persistPrefs();
+    }
     const { pref } = event.target.dataset;
     if (!pref) return;
     app.prefs[pref] = event.target.checked;
