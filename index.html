@@ -87,8 +87,12 @@
           <button data-persona="custom" role="tab">Custom</button>
         </div>
         <div class="custom-persona" id="customPersona">
-          <textarea id="customPrompt" rows="3" placeholder="Describe how the assistant should behave. Saved automatically."></textarea>
+          <div class="custom-box">
+            <textarea id="customPrompt" rows="3" placeholder="Describe how the assistant should behave. Saved automatically."></textarea>
+            <button type="button" class="icon-btn" id="customClose" title="Close (your personality stays on)"><i class="ph ph-x"></i></button>
+          </div>
         </div>
+        <button type="button" class="custom-reopen" id="customReopen" title="Edit your custom personality" hidden><i class="ph ph-caret-up"></i> Personality</button>
         <div class="slash-menu" id="slashMenu"></div>
         <div class="folder-chip" id="folderChip" hidden><i class="ph-fill ph-folder-open"></i><span></span><button type="button" title="Remove folder"><i class="ph ph-x"></i></button></div>
         <div class="dock spot">
@@ -193,7 +197,7 @@
         <fieldset data-tab="ollama" hidden>
           <legend>Ollama, free models on this computer</legend>
           <label>Address<input type="text" name="ollamaUrl" spellcheck="false"></label>
-          <p class="tool-note">No key and no limits. Install Ollama from ollama.com, then run <code>ollama pull llama3.2</code> in a terminal. Its models appear in the model menu.</p>
+          <p class="tool-note">No key and no limits. Nothing to install: open the model browser below to set it up and download a model. An Ollama you already have is used as it is.</p>
           <div class="key-check" data-provider="ollama"><button type="button" class="btn"><i class="ph ph-hard-drives"></i> Look for models</button><span role="status"></span></div>
           <button type="button" class="btn" id="ollamaBrowse"><i class="ph ph-download-simple"></i> Browse and download models</button>
         </fieldset>

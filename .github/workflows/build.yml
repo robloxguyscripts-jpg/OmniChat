@@ -49,6 +49,20 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx electron --no-sandbox test/runner.js; else npx electron test/runner.js; fi
 
+      # On a computer without Ollama: the app downloads it, runs it, fetches a
+      # small model and gets a reply. Runs before the step that installs Ollama.
+      - name: Test setting up local models from the app
+        shell: bash
+        env:
+          OMNI_OWN_OLLAMA: '1'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux) ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/local-setup.js ;;
+            macOS) ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/local-setup.js ;;
+            Windows) ROOT=dist/win-unpacked/resources/app.asar npx electron test/local-setup.js ;;
+          esac
+
       # A real server and a very small model, on all three systems.
       - name: Test a real Ollama model
         shell: bash

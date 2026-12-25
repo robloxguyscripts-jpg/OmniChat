@@ -13,6 +13,7 @@ const { createHash } = require('node:crypto');
 const vault = require('./vault');
 const selection = require('./selection');
 const { library } = require('./library');
+const { createLocalModels } = require('./local-models');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -351,6 +352,24 @@ handleWindowControl('window:toggle-pin', (win) => {
 handleWindowControl('window:close', (win) => win.close());
 handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('auth:browser', () => signInWithBrowser());
+
+let localModels = null;
+const getLocalModels = () => (localModels ||= createLocalModels({
+  dir: path.join(app.getPath('userData'), 'toolchains'),
+  download: (progress, signal) => getRunner().downloadOllama(progress, signal),
+  system: process.env.OMNI_OWN_OLLAMA !== '1'
+}));
+handleWindowControl('ollama:status', () => getLocalModels().status());
+handleWindowControl('ollama:start', () => getLocalModels().start());
+handleWindowControl('ollama:cancel', () => getLocalModels().cancel());
+handleWindowControl('ollama:setup', async () => {
+  try {
+    await getLocalModels().setup((value, unit) => mainWindow?.webContents.send('ollama:progress', `${value}${unit}`));
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, output: error.name === 'AbortError' ? 'Setup stopped.' : error.message };
+  }
+});
 handleWindowControl('ollama:library', async () => {
   try {
     return { models: await library((url, options) => net.fetch(url, options)) };
@@ -561,6 +580,8 @@ if (!app.requestSingleInstanceLock()) {
     // macOS takes its Dock icon from the app bundle, which a source run lacks.
     if (isMac && !app.isPackaged) app.dock.setIcon(ICON);
     createWindow();
+    // A copy set up from the app comes back by itself.
+    getLocalModels().start({ ownOnly: true }).catch(() => {});
     // Every start repoints the shortcuts, so they follow updates and a newer
     // copy that was downloaded by hand.
     try {
@@ -583,6 +604,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
     agent?.close();
+    localModels?.stop();
     tray?.destroy();
     saveLogin();
     server?.close();

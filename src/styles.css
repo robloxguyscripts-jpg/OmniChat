@@ -287,6 +287,13 @@ kbd {
 .custom-persona { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows calc(0.4s * var(--t)) var(--ease), opacity calc(0.25s * var(--t)), visibility calc(0.4s * var(--t)); }
 .custom-persona textarea { min-height: 0; overflow: hidden; resize: none; border-radius: 10px; font-size: 13px; user-select: text; }
 .custom-persona.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.custom-box { position: relative; min-height: 0; overflow: hidden; display: flex; flex-direction: column; transform: translateY(10px) scale(0.98); transition: transform calc(0.4s * var(--t)) var(--spring); }
+.custom-persona.open .custom-box { transform: none; }
+.custom-box textarea { padding-right: 40px; }
+.custom-box .icon-btn { position: absolute; top: 5px; right: 6px; width: 24px; height: 24px; font-size: 14px; }
+.custom-reopen { align-self: center; display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 3px 12px; border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.45); background: rgba(var(--accent-rgb), 0.1); font-size: 12px; animation: pop-in calc(0.3s * var(--t)) var(--spring) backwards; }
+.custom-reopen > i { color: var(--accent); }
+.custom-reopen:hover { translate: 0 -2px; }
 .custom-persona.open textarea { overflow: auto; padding: 9px 12px; border: 1px solid var(--line); background: var(--side); margin-bottom: 8px; }
 
 .dock { border-radius: 14px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--edge), 0 10px 30px rgba(0, 0, 0, 0.3); transition: border-color calc(0.2s * var(--t)); }
@@ -748,3 +755,4 @@ body.approval { border: 1px solid rgba(var(--accent-rgb), 0.45); box-shadow: ins
 .size em { font: 11px var(--mono); font-style: normal; color: var(--accent); }
 #ollamaList a { color: var(--accent); }
 #ollamaBrowse { align-self: flex-start; margin-top: 8px; }
+.library-row.setup > div:first-child i { color: var(--accent); }

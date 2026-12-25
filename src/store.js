@@ -44,6 +44,7 @@ export const DEFAULT_PREFS = {
   model: 'puter|claude-sonnet-5-6',
   persona: 'default',
   customPrompt: '',
+  customHidden: false,
   sidebarCollapsed: false,
   activeChatId: null,
   arena: false,

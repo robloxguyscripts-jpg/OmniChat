@@ -46,6 +46,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
 - **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
 - **Ollama:** if it is running, its models appear in the model menu by themselves. No key, no credit limit, and the chat stays on your computer
+- **Nothing to install:** **Set up** in the model browser downloads Ollama from its publisher (about 1.7 GB on Windows and Linux, 200 MB on macOS), checks its SHA-256 and runs it inside OmniChat. An Ollama you already installed is used instead. AMD graphics cards need the full Ollama install; Linux needs `zstd` to unpack it
 - **Download Ollama models in the app:** search every model on ollama.com/library, pick a size and watch it download. Community models can be downloaded by typing their full name
 - **Check key and load models:** test a key before saving and pick models from the provider's own list
 - **No endless spinner:** a waiting counter shows while a model is silent, a busy provider is retried once, and a stalled reply ends in a clear error
@@ -91,7 +92,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 
 ### Prompts and personas
 - **Prompt library:** type `/` to insert a saved prompt
-- **Personas:** Default, Concise, Senior Coder, Creative, or write your own
+- **Personas:** Default, Concise, Senior Coder, Creative, or write your own. Close the box with ✕ and bring it back with **Personality**
 - Optional temperature setting
 
 ### Appearance
@@ -166,7 +167,7 @@ New accounts get a free usage allowance. Puter decides how large it is and how i
 2. Click **Check key and load models**. If it connects, click the models you want, or type their IDs (comma separated).
 3. Save. The models appear under **My API Keys**, and after adding a new key OmniChat switches to that provider.
 
-**Ollama** needs no setup here: install it from [ollama.com](https://ollama.com/), run `ollama pull llama3.2`, and pick the model in the menu. **Settings, Ollama** changes the address. For other local servers use **Custom**.
+**Local models** need nothing installed: choose **Download Ollama models** in the model menu, press **Set up**, then download a model. **Settings, Ollama** changes the address. For other local servers use **Custom**.
 
 If a reply is slow, a counter shows how long OmniChat has been waiting; press **Stop** to switch to a lighter model.
 
@@ -203,6 +204,7 @@ OmniChat/
   webguard.js        keeps the web tools off the local network
   selection.js       reads highlighted text for the ask hotkey
   library.js         reads the model list on ollama.com
+  local-models.js    sets up and runs Ollama for local models
   approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
   src/

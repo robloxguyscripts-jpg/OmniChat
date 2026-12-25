@@ -281,6 +281,22 @@ async function run(win) {
   } else console.log('SKIP the Ollama library: ollama.com could not be reached');
   await js(`$('#ollamaClose').click();`);
 
+  // The custom personality box closes and comes back, and stays in use meanwhile.
+  await js(`$('[data-persona="custom"]').click();await wait(600);$('#customPrompt').value='Talk like a pirate';$('#customPrompt').dispatchEvent(new Event('input'));`);
+  await shot('persona-open');
+  await js(`$('#customClose').click();await wait(700);`);
+  await shot('persona-closed');
+  check('the personality box closes and offers to come back', await js(`return (!$('#customPersona').classList.contains('open') && !$('#customReopen').hidden && $('[data-persona="custom"]').classList.contains('active')) || $('#customPersona').className`));
+  await js(`$('#customReopen').click();await wait(700);`);
+  check('and it comes back with its text', await js(`return ($('#customPersona').classList.contains('open') && $('#customReopen').hidden && $('#customPrompt').value==='Talk like a pirate') || $('#customPrompt').value`));
+  await js(`$('[data-persona="default"]').click();await wait(300);`);
+
+  // With no server answering, setting local models up is offered.
+  await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/api/tags')?Promise.reject(new TypeError('refused')):real(u,o);$('#modelPill').click();await wait(400);$('#modelMenu [data-ollama]').click();await wait(2500);window.fetch=real;`);
+  check('local model setup is offered', await js(`return !!$('#ollamaList [data-setup]') || $('#ollamaList').innerText.slice(0,200)`));
+  await shot('local-setup');
+  await js(`$('#ollamaClose').click();`);
+
   // Highlighted text from another app lands in the message box.
   main.webContents.send('ask:selection', { text: 'highlighted words', note: '' });
   check('highlighted text fills the box', await js(`await wait(600);return $('#input').value.includes('highlighted words') || $('#input').value`));

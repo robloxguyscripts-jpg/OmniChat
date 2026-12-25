@@ -40,6 +40,14 @@ async function source(tool, fetcher) {
     if (!build) throw new Error('There is no compiler download for this computer.');
     return { url: build.tarball, sha: build.shasum };
   }
+  if (tool === 'ollama') {
+    const arch = ARM ? 'arm64' : 'amd64';
+    const name = MAC ? 'ollama-darwin.tgz' : WIN ? `ollama-windows-${arch}.zip` : `ollama-linux-${arch}.tar.zst`;
+    const release = await json('https://api.github.com/repos/ollama/ollama/releases/latest');
+    const asset = release.assets.find((a) => a.name === name);
+    if (!asset?.digest?.startsWith('sha256:')) throw new Error('There is no verified download for this computer.');
+    return { url: asset.browser_download_url, sha: asset.digest.slice(7) };
+  }
   const triple = `${ARM ? 'aarch64' : 'x86_64'}-${WIN ? 'pc-windows-msvc' : MAC ? 'apple-darwin' : 'unknown-linux-gnu'}`;
   const [repo, name] = tool === 'python'
     ? ['astral-sh/python-build-standalone', new RegExp(`^cpython-3\\.13\\.\\d+\\+\\d+-${triple}-install_only_stripped\\.tar\\.gz$`)]
@@ -123,13 +131,13 @@ function createRunner({ dir, fetcher, system = true }) {
   }
 
   const downloading = new Map();
-  async function fetchTool(tool, progress) {
+  async function fetchTool(tool, progress, signal) {
     const { url, sha } = await source(tool, fetcher);
     fs.mkdirSync(dir, { recursive: true });
     const staging = fs.mkdtempSync(path.join(dir, `.${tool}-`));
     try {
       const archive = path.join(staging, url.split('/').pop());
-      const response = await fetcher(url, { headers: { 'User-Agent': 'OmniChat' } });
+      const response = await fetcher(url, { headers: { 'User-Agent': 'OmniChat' }, signal });
       if (!response.ok) throw new Error(`The download failed (HTTP ${response.status}).`);
       const total = Number(response.headers.get('content-length')) || 0;
       const hash = crypto.createHash('sha256');
@@ -139,6 +147,7 @@ function createRunner({ dir, fetcher, system = true }) {
       try {
         const reader = response.body.getReader();
         for (let part = await reader.read(); !part.done; part = await reader.read()) {
+          signal?.throwIfAborted();
           hash.update(part.value);
           fs.writeSync(file, part.value);
           done += part.value.length;
@@ -156,9 +165,11 @@ function createRunner({ dir, fetcher, system = true }) {
       fs.mkdirSync(out);
       const unpacked = await exec(tar, ['-xf', archive, '-C', out], { timeout: 600000 });
       if (unpacked.code !== 0) throw new Error(`Unpacking failed: ${unpacked.output.slice(-200)}`);
-      const [top] = fs.readdirSync(out);
+      // Most archives hold one folder; Ollama's hold its files directly.
+      const [top, ...rest] = fs.readdirSync(out);
+      const single = !rest.length && fs.statSync(path.join(out, top)).isDirectory();
       fs.rmSync(path.join(dir, tool), { recursive: true, force: true });
-      fs.renameSync(path.join(out, top), path.join(dir, tool));
+      fs.renameSync(single ? path.join(out, top) : out, path.join(dir, tool));
     } finally {
       fs.rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
     }
@@ -220,7 +231,9 @@ function createRunner({ dir, fetcher, system = true }) {
     }
   }
 
-  return { status, download, run, input, endInput };
+  const downloadOllama = (progress, signal) => fetchTool('ollama', progress, signal);
+
+  return { status, download, downloadOllama, run, input, endInput };
 }
 
 module.exports = { createRunner, javaClass, LANGUAGES };

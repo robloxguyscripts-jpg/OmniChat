@@ -9,6 +9,7 @@ let app; // hooks supplied by app.js
 let models = [];
 let local = { running: false, models: [] };
 let problem = '';
+let setup = ''; // progress text while Ollama is being downloaded
 
 const address = () => (app.settings().ollamaUrl || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
 const installed = (name) => local.models.includes(name.includes(':') ? name : `${name}:latest`);
@@ -38,8 +39,11 @@ function render() {
   // A community model, or an exact tag, can be downloaded by typing its name.
   const exact = /^[\w.-]+(\/[\w.-]+)*(:[\w.-]+)?$/.test(typed) && /[/:]/.test(typed)
     ? `<div class="library-row spot"><div><strong>${escapeHtml(typed)}</strong></div><div class="sizes">${sizeButton(typed, 'download')}</div></div>` : '';
+  const size = window.omni?.platform === 'darwin' ? 'about 200 MB' : 'about 1.7 GB';
   const notice = !local.running
-    ? '<div class="list-empty">Ollama is not running. Install it from <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a>, start it, then reopen this.</div>'
+    ? `<div class="library-row setup"><div><strong><i class="ph-fill ph-hard-drives"></i> Set up local models</strong></div>
+        <p>Downloads Ollama from its publisher (${size}, checked against its SHA-256) and runs it inside OmniChat. Nothing to install. Each model is a further download.</p>
+        <div class="sizes">${setup ? `<button type="button" class="btn" data-cancel><i class="ph-fill ph-stop-circle"></i> Stop</button><span class="tool-note">${escapeHtml(setup)}</span>` : '<button type="button" class="btn primary" data-setup><i class="ph ph-download-simple"></i> Set up</button>'}</div></div>`
     : problem ? `<div class="list-empty">${escapeHtml(problem)}</div>` : '';
   const list = $('#ollamaList');
   const scroll = list.scrollTop;
@@ -60,7 +64,9 @@ export async function openLibrary() {
   $('#ollamaInput').focus();
   problem = '';
   render();
-  const [found] = await Promise.all([window.omni?.ollamaLibrary() || { error: 'The list needs the desktop app.' }, refresh()]);
+  // One that is already on this computer is simply started.
+  const ready = Promise.resolve(window.omni?.ollama.start()).then(refresh);
+  const [found] = await Promise.all([window.omni?.ollamaLibrary() || { error: 'The list needs the desktop app.' }, ready]);
   models = found.models || models;
   problem = found.error || '';
   render();
@@ -107,8 +113,22 @@ async function download(name) {
   }
 }
 
+async function setUp() {
+  setup = 'Starting the download…';
+  render();
+  const result = await window.omni.ollama.setup();
+  setup = '';
+  if (!result?.ok) app.toast(result?.output || 'Setup failed.');
+  await refresh();
+}
+
 export function initLibrary(hooks) {
   app = hooks;
+  window.omni?.ollama.onProgress((text) => {
+    if (!setup) return;
+    setup = `Downloading… ${text}`;
+    render();
+  });
   $('#ollamaInput').addEventListener('input', () => { $('#ollamaList').scrollTop = 0; render(); });
   $('#ollamaClose').addEventListener('click', app.closeOverlays);
   $('#ollamaOverlay').addEventListener('pointerdown', (event) => {
@@ -116,11 +136,13 @@ export function initLibrary(hooks) {
   });
   $('#ollamaBrowse').addEventListener('click', openLibrary);
   $('#ollamaList').addEventListener('click', (event) => {
+    if (event.target.closest('[data-setup]')) return setUp();
+    if (event.target.closest('[data-cancel]')) return window.omni.ollama.cancel();
     const button = event.target.closest('[data-model]');
     if (!button) return;
     const name = button.dataset.model;
     if (downloads.has(name)) return downloads.get(name).controller.abort();
-    if (!local.running) return app.toast('Start Ollama first.');
+    if (!local.running) return app.toast('Set up local models first.');
     if (!installed(name)) return download(name);
     app.use(`ollama|${name.includes(':') ? name : `${name}:latest`}`);
   });

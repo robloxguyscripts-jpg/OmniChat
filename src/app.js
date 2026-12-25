@@ -938,11 +938,22 @@ function renderPersona() {
   const tabs = $('#personas');
   selectSegment(tabs, tabs.querySelector(`[data-persona="${prefs.persona}"]`) || tabs.querySelector('button'));
   $('#personaSelect').value = prefs.persona;
-  $('#customPersona').classList.toggle('open', prefs.persona === 'custom');
+  const custom = prefs.persona === 'custom';
+  $('#customPersona').classList.toggle('open', custom && !prefs.customHidden);
+  $('#customReopen').hidden = !(custom && prefs.customHidden);
+}
+
+// Closing only puts the box away; the personality stays in use.
+function showCustomBox(show) {
+  prefs.customHidden = !show;
+  persistPrefs();
+  renderPersona();
+  (show ? $('#customPrompt') : $('#input')).focus();
 }
 
 function setPersona(value) {
   prefs.persona = value;
+  if (value === 'custom') prefs.customHidden = false;
   persistPrefs();
   renderPersona();
   if (value === 'custom') $('#customPrompt').focus();
@@ -1468,6 +1479,8 @@ $('#personas').addEventListener('click', (event) => {
   if (!button) return;
   setPersona(button.dataset.persona);
 });
+$('#customClose').addEventListener('click', () => showCustomBox(false));
+$('#customReopen').addEventListener('click', () => showCustomBox(true));
 $('#customPrompt').addEventListener('input', (event) => {
   prefs.customPrompt = event.target.value;
   persistPrefs();
