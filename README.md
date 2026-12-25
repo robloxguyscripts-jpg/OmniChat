@@ -8,9 +8,9 @@ You can also use Puter.js paid credits for more usage.
 
 ## Demo
 
-[![OmniChat feature showcase](docs/showcase.gif)](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@8c5f4f1/docs/omnichat-showcase.mp4)
+[![OmniChat feature showcase](docs/showcase.gif)](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@ae30d58/docs/omnichat-showcase.mp4)
 
-*32-second animated showcase (screens are illustrative). The preview is silent: click for the [full video with sound](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@8c5f4f1/docs/omnichat-showcase.mp4).*
+*25-second animated showcase (screens are illustrative). The preview is silent: click for the [full video with sound](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@ae30d58/docs/omnichat-showcase.mp4).*
 
 ![OmniChat with the model menu open](docs/screenshot.png)
 
@@ -224,6 +224,7 @@ OmniChat/
     voice.js         recording and transcription
     projects.js      project folders
     schedule.js      when scheduled prompts are due
+    ollama-library.js  browse and download Ollama models
     styles.css
   test/              app and launch tests run by GitHub Actions
   assets/icon.png
@@ -232,11 +233,13 @@ OmniChat/
 
 ## Privacy and limitations
 
-- Chats, settings and API keys are stored on your PC. API keys are **encrypted** with Windows DPAPI, the macOS Keychain or the Linux keyring, and keys saved by an older version are encrypted on the first start. Linux without a keyring stores them as plain text. macOS may ask for Keychain access again after an update, because the builds are not signed with a developer certificate. The Puter.js script runs in the same page as the app, so still use keys with spending limits.
+- Chats, projects, settings and API keys are stored on your computer, as are the copies kept for **Undo**.
+- With a local model, your messages stay on your computer. Web search and other tools still use the internet if the model calls them.
+- API keys are **encrypted** with Windows DPAPI, the macOS Keychain or the Linux keyring, and keys saved by an older version are encrypted on the first start. Linux without a keyring stores them as plain text. macOS may ask for Keychain access again after an update, because the builds are not signed with a developer certificate. The Puter.js script runs in the same page as the app, so still use keys with spending limits.
 - Prompts and attachments are sent to the provider that serves the selected model.
 - Reply costs are estimates from text length and list prices, not Puter's billing.
 - At startup the app asks GitHub for the latest release; you can turn that off under Toolbox, App.
-- An internet connection is needed for Puter.js, icons and fonts.
+- An internet connection is needed for Puter.js, icons and fonts, also when you use a local model.
 - Voice input is transcribed through Puter, so it needs a connection and a Puter sign-in.
 - The app serves its UI from `127.0.0.1:47615`; that port must be free.
 - Early release: the UI was checked with a stubbed model and a local test endpoint. Live provider replies have not been verified by automated testing, so bug reports are welcome.
