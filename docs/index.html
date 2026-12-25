@@ -6,18 +6,26 @@
 <title>OmniChat: AI chat and local coding, no API key required</title>
 <meta name="description" content="A free, open-source desktop AI chat and coding app for Windows, macOS and Linux. Free Puter models, your own keys, or Ollama.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='8' y='8' width='16' height='16' rx='4' transform='rotate(45 16 16)' fill='%233b82f6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/regular/style.css">
 <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.2/src/duotone/style.css">
 <style>
 @property --ang{syntax:'<angle>';inherits:false;initial-value:0deg}
-:root{--a:#3b82f6;--rgb:59,130,246;--a2:var(--a);--bg:#07070a;--card:rgba(17,17,19,.78);--line:rgba(255,255,255,.09);--text:#fafafa;--muted:#a1a1aa;--spring:cubic-bezier(.34,1.56,.64,1)}
+:root{--a:#3b82f6;--rgb:59,130,246;--a2:var(--a);--bg:#08080a;--card:rgba(16,16,20,.86);--line:rgba(255,255,255,.09);--text:#f4f4f5;--muted:#a1a1aa;--spring:cubic-bezier(.34,1.56,.64,1)}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;scroll-padding-top:90px}
-body{background:var(--bg);color:var(--text);font:15.5px/1.65 'DM Sans',system-ui,sans-serif;overflow-x:hidden}
+body{background:var(--bg);color:var(--text);font:15.5px/1.65 'Plus Jakarta Sans',system-ui,sans-serif;overflow-x:hidden}
 a{color:inherit;text-decoration:none}
 [hidden]{display:none!important}
-body::after{content:'';position:fixed;inset:0;z-index:40;pointer-events:none;opacity:.03;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.mark{width:22px;height:22px;flex:none}.mark rect{fill:var(--a)}.mark path{stroke:#08080a;stroke-width:2;stroke-linecap:round}
+header::before{content:'';position:absolute;left:-10%;top:-20%;width:70%;height:90%;z-index:-1;pointer-events:none;background:radial-gradient(closest-side,rgba(var(--rgb),.16),transparent);animation:drift 20s ease-in-out infinite alternate}
+.aurora::after{content:'';position:absolute;inset:-60px 0;background-image:linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);background-size:56px 56px;-webkit-mask:radial-gradient(ellipse at 50% 20%,#000,transparent 75%);mask:radial-gradient(ellipse at 50% 20%,#000,transparent 75%)}
+.screen.solo{grid-template-columns:1fr}.screen.solo .side{display:none}.screen.solo .pane{border:0}
+.perms{flex-wrap:wrap;border-radius:12px}
+.perm-note{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:8px 11px;transition:box-shadow .3s,border-color .3s}
+.perm-note i{color:var(--a);font-size:17px;flex:none}.perm-note.glow{border-color:var(--a);box-shadow:0 0 18px rgba(var(--rgb),.45)}
+.cost{font:11px 'JetBrains Mono',monospace;color:var(--muted)}
+body::after{content:'';position:fixed;inset:0;z-index:40;pointer-events:none;opacity:.025;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 code,kbd,pre{font-family:'JetBrains Mono',monospace;font-size:12.5px}
 :focus-visible{outline:2px solid var(--a);outline-offset:3px}
@@ -72,7 +80,7 @@ h1 .w.soft{color:var(--muted)}
 .seg button[aria-pressed=true],.pill[aria-pressed=true]{background:rgba(var(--rgb),.2);color:var(--a);box-shadow:0 0 14px rgba(var(--rgb),.35)}
 .pill{border:1px solid var(--line)}
 .pill:hover{transform:translateY(-2px)}
-select{background:#18181b;color:var(--text);border:1px solid var(--line);border-radius:99px;padding:4px 10px;font:500 12px 'DM Sans',sans-serif;max-width:100%}
+select{background:#18181b;color:var(--text);border:1px solid var(--line);border-radius:99px;padding:4px 10px;font:500 12px 'Plus Jakarta Sans',sans-serif;max-width:100%}
 .tag{border:1px solid var(--line);border-radius:99px;padding:3px 11px;font-size:12px;display:inline-flex;gap:6px;align-items:center}
 .lock{margin-left:auto}
 .lock i{display:inline-block;color:var(--a);transition:transform .45s var(--spring)}
@@ -172,7 +180,7 @@ footer button{margin-left:auto}
 <canvas id="sky" aria-hidden="true"></canvas>
 
 <nav>
-  <a class="logo" href="#top"><b></b>OmniChat</a>
+  <a class="logo" href="#top"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3.5" transform="rotate(45 12 12)"/><path d="M9 12h6M12 9v6"/></svg>OmniChat</a>
   <span class="badge">MIT Open Source</span>
   <div class="links"><a href="#modes">Modes</a><a href="#features">Features</a><a href="#arena">Arena &amp; Canvas</a><a href="#downloads">Downloads</a></div>
   <div class="orbs" role="group" aria-label="Theme">
@@ -188,23 +196,24 @@ footer button{margin-left:auto}
 <header id="top">
   <div class="wrap">
     <h1 id="title" aria-label="Zero-Setup AI Chat &amp; Local Coding. No API Key Required.">Zero-Setup AI Chat &amp; Local Coding. No API Key Required.</h1>
-    <p class="lead">Run frontier models free through Puter.js, plug in your own API keys, or code locally with Ollama. One desktop app for Windows, macOS and Linux.</p>
+    <p class="lead">Chat with Claude, Gemini, and GPT for free, or run local models and edit project folders right from your desktop.</p>
     <div class="cta">
       <a class="btn primary magnet" href="https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest"><i class="ph-duotone ph-download-simple"></i>Download Latest Release</a>
-      <a class="btn magnet" href="https://github.com/robloxguyscripts-jpg/OmniChat"><i class="ph-duotone ph-star"></i>Star on GitHub</a>
+      <a class="btn magnet" href="https://github.com/robloxguyscripts-jpg/OmniChat"><i class="ph-duotone ph-code"></i>View Source</a>
     </div>
     <p class="fine">Free Puter models need a Puter account. Puter sets the free allowance.</p>
 
     <div class="app tilt" id="modes" data-tilt="3">
       <div class="bar">
-        <span class="logo"><b></b><span id="brand">OmniChat</span></span>
+        <span class="logo"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3.5" transform="rotate(45 12 12)"/><path d="M9 12h6M12 9v6"/></svg><span id="brand">OmniChat</span></span>
         <span class="seg" role="group" aria-label="Mode">
           <button data-mode="chat" aria-pressed="true"><i class="ph ph-robot"></i> Chat</button>
           <button data-mode="code" aria-pressed="false"><i class="ph ph-code"></i> Code</button>
         </span>
-        <span data-only="chat"><select id="model" aria-label="Model"><option>Claude Sonnet 5.6 · Puter</option><option>Gemini 3.8 Flash · Puter</option><option>GPT-5.5 · Puter</option><option>Gemma 4 · Puter</option><option>Your own key · BYOK</option></select></span>
-        <span class="tag" data-only="code" hidden><span class="dot"></span>Ollama / Local</span>
-        <button class="tag lock" id="lock" data-only="code" role="switch" aria-checked="true" hidden><i class="ph-duotone ph-lock-key"></i><span>Tools: Ask first</span></button>
+        <span data-only="chat"><select id="model" aria-label="Model"><option data-cost="uses free credit fast">Claude Sonnet 5.6 · Puter</option><option data-cost="light on free credit">Gemini 3.8 Flash · Puter</option><option data-cost="uses free credit fast">GPT-5.5 · Puter</option><option data-cost="light on free credit">Gemma 4 · Puter</option><option data-cost="billed by your provider">Your own key · BYOK</option></select></span>
+        <span class="cost" data-only="chat" id="cost">uses free credit fast</span>
+        <button class="pill lock" data-only="chat" id="canvasToggle" aria-pressed="true"><i class="ph ph-frame-corners"></i> Live Canvas</button>
+        <span class="tag" data-only="code" hidden><span class="dot"></span>qwen2.5:7b • Local</span>
       </div>
       <div class="screen on" data-screen="chat">
         <div class="pane">
@@ -212,7 +221,7 @@ footer button{margin-left:auto}
           <div class="reply" id="chatReply"></div>
           <div class="compose">Message OmniChat<i class="ph-duotone ph-arrow-circle-up"></i></div>
         </div>
-        <div class="pane">
+        <div class="pane side">
           <div class="row muted"><i class="ph ph-frame-corners"></i>Live Canvas</div>
           <div class="widget"><div class="ring"><span id="percent">0%</span></div></div>
         </div>
@@ -226,6 +235,8 @@ footer button{margin-left:auto}
           </div>
           <div class="reply" id="codeReply"></div>
           <div class="row"><button class="pill" data-persona aria-pressed="true">Senior Coder</button><button class="pill" data-persona aria-pressed="false">Concise</button><button class="pill" data-persona aria-pressed="false">Creative</button></div>
+          <div class="seg perms" role="group" aria-label="Tool permissions"><button data-perm="off" aria-pressed="false">Off</button><button data-perm="read" aria-pressed="false">Read only</button><button data-perm="review" aria-pressed="true">Ask first</button><button data-perm="auto" aria-pressed="false">Auto</button><button data-perm="full" aria-pressed="false">Full access</button></div>
+          <div class="perm-note" id="permNote" role="status"><i class="ph-duotone ph-lock-key"></i><span>Reads and searches by itself. Asks before it changes a file or runs a command.</span></div>
           <div class="compose">Message OmniChat<i class="ph-duotone ph-arrow-circle-up"></i></div>
         </div>
         <div class="pane">
@@ -251,22 +262,23 @@ def step(snake, direction):
     <h2 class="reveal">What it does</h2>
     <p class="sub reveal">Small demos you can press. None of them call a model; the real thing runs on your desktop.</p>
     <div class="bento">
-      <div class="tilt reveal s5"><h3><i class="ph-duotone ph-gift"></i>Free models, no key</h3><p>Sign in with Puter and chat on its free allowance. No API key to paste.</p>
+      <div class="tilt reveal s5"><h3><i class="ph-duotone ph-gift"></i>Zero-key cloud models</h3><p>Sign in with Puter and run frontier models on its free allowance. No API keys or billing to set up.</p>
         <div class="demo orbit"><b>Zero<br>key</b><span style="--n:0">Claude Sonnet</span><span style="--n:1">Gemini Flash</span><span style="--n:2">GPT-5.5</span><span style="--n:3">Gemma 4</span></div></div>
 
-      <div class="tilt reveal s7"><h3><i class="ph-duotone ph-key"></i>Your keys and local Ollama</h3><p>Gemini, OpenRouter, Groq, custom endpoints and Ollama. Keys are encrypted with your system's key store (plain text on Linux without a keyring).</p>
+      <div class="tilt reveal s7"><h3><i class="ph-duotone ph-key"></i>Your keys and local Ollama</h3><p>Gemini, OpenRouter, Groq, custom endpoints and Ollama. Keys are encrypted by the operating system through Electron's safeStorage (plain text on Linux without a keyring).</p>
         <div class="demo vault" id="vaultText">sk-demo-1234567890abcdef</div>
         <div class="demo row"><button class="pill" id="vault" aria-pressed="false"><i class="ph ph-lock-key"></i> Encrypt demo key</button><span class="tag"><span class="dot"></span>localhost:11434</span></div></div>
 
-      <div class="tilt reveal s8"><h3><i class="ph-duotone ph-code"></i>OmniCode and IDE handoff</h3><p>Chat with a folder, use MCP tools, run Python, C, C++ and Java, and jump to VS Code, Cursor, IntelliJ IDEA and more.</p>
+      <div class="tilt reveal s8"><h3><i class="ph-duotone ph-code"></i>OmniCode, MCP and IDE handoff</h3><p>Connect MCP servers, chat with a whole project folder, set one of five permission levels, and jump to VS Code, Cursor, IntelliJ IDEA and more.</p>
         <div class="demo canvas">
           <ul class="tree"><li><i class="ph ph-folder-open"></i> workspace/</li><li>&nbsp;&nbsp;<i class="ph ph-file-py"></i> snake.py</li><li>&nbsp;&nbsp;<i class="ph ph-file-html"></i> index.html</li><li>&nbsp;&nbsp;<i class="ph ph-file-code"></i> main.cpp</li></ul>
           <div class="vault"><i class="ph-duotone ph-shield-check" style="color:var(--a)"></i> Tools: Ask first<br><span id="shield">The model wants to change snake.py</span><div class="row demo"><button class="pill" data-answer="Applied. You can undo it."><i class="ph ph-check"></i> Apply</button><button class="pill" data-answer="Declined. Nothing changed."><i class="ph ph-x"></i> Decline</button><button class="pill" data-answer="Opening your editor… (demo)"><i class="ph ph-arrow-square-out"></i> Open in IDE</button></div></div>
         </div></div>
 
-      <div class="tilt reveal s4"><h3><i class="ph-duotone ph-microphone"></i>Files and voice</h3><p>Up to 6 attachments, plus voice input (through Puter).</p>
+      <div class="tilt reveal s4"><h3><i class="ph-duotone ph-microphone"></i>Attachments and voice</h3><p>Drag and drop or press Ctrl+V, up to 6 attachments. Voice typing goes through Puter.</p>
         <div class="demo files"><span style="--n:0"><i class="ph ph-image"></i>Images</span><span style="--n:1"><i class="ph ph-file-pdf"></i>PDF</span><span style="--n:2"><i class="ph ph-file-doc"></i>.docx</span><span style="--n:3"><i class="ph ph-folder"></i>Folders</span></div>
-        <canvas id="wave" aria-hidden="true"></canvas></div>
+        <canvas id="wave" aria-hidden="true"></canvas>
+        <button class="pill demo" id="voice" aria-pressed="false"><i class="ph ph-microphone"></i> Try voice typing</button></div>
 
       <div class="tilt reveal" id="arena"><h3><i class="ph-duotone ph-columns"></i>Side-by-side Arena</h3><p>Two models answer. You pick. Sample answers.</p>
         <div class="arena">
@@ -278,7 +290,7 @@ def step(snake, direction):
         <div class="demo row"><span class="seg"><button data-view="desktop" aria-pressed="true"><i class="ph ph-desktop"></i> Desktop</button><button data-view="phone" aria-pressed="false"><i class="ph ph-device-mobile"></i> Mobile</button></span></div>
         <div class="demo canvas"><textarea id="src" spellcheck="false" aria-label="Canvas code"></textarea><div class="stage" id="stage"><iframe id="preview" sandbox="allow-scripts" title="Canvas preview"></iframe></div></div></div>
 
-      <div class="tilt reveal s4"><h3><i class="ph-duotone ph-lightning"></i>Hotkeys and auto-updates</h3><p><b>Alt+Space</b> summons the app on Windows, with Ctrl+Shift+Space as the backup. Ctrl+K opens commands.</p>
+      <div class="tilt reveal s4"><h3><i class="ph-duotone ph-lightning"></i>Hotkeys, branching, updates</h3><p><b>Alt+Space</b> summons the app on Windows, with Ctrl+Shift+Space as the backup. Ctrl+K opens commands. Branch a chat from any message, or export it to Markdown.</p>
         <div class="demo keys"><button class="key" data-key="Control">Ctrl</button><button class="key" data-key="Shift">Shift</button><button class="key" data-key=" ">Space</button><span class="muted">or</span><button class="key" data-key="Control">Ctrl</button><button class="key" data-key="k">K</button></div>
         <div class="progress"><i id="bar"></i></div>
         <div class="row"><button class="pill" id="update"><i class="ph ph-arrows-clockwise"></i> Play update</button><span class="muted" id="updateText" role="status">SHA-256 checked before install.</span></div></div>
@@ -339,7 +351,7 @@ def step(snake, direction):
 
   /* particles: one canvas, paused when hidden or in reduced motion */
   const sky = $('#sky'), ink = sky.getContext('2d');
-  const mouse = { x: -999, y: -999 };
+  const mouse = { x: -999, y: -999, speed: 0 };
   let dots = [], sparks = [], W = 0, H = 0, frame = 0;
   function size() {
     const scale = Math.min(devicePixelRatio || 1, 1.5);
@@ -362,7 +374,7 @@ def step(snake, direction):
     for (let i = 0; i < dots.length; i += 1) {
       const p = dots[i];
       const dx = p.x - mouse.x, dy = p.y - mouse.y, d = Math.hypot(dx, dy);
-      if (d < 130 && d > 0) { p.x += dx / d * 1.4; p.y += dy / d * 1.4; }
+      if (d < 130 && d > 0) { const push = 1 + Math.min(mouse.speed / 14, 5); p.x += dx / d * push; p.y += dy / d * push; }
       p.x = (p.x + p.vx + W) % W; p.y = (p.y + p.vy + H) % H;
       ink.fillRect(p.x - 1, p.y - 1, 2, 2);
       for (let j = i + 1; j < dots.length; j += 1) {
@@ -379,12 +391,13 @@ def step(snake, direction):
       ink.fillStyle = `rgba(${rgb},${Math.max(0, s.life)})`;
       ink.fillRect(s.x - 2, s.y - 2, 4, 4);
     }
+    mouse.speed *= .9;
     wave();
   }
 
   /* voice waveform, livelier near the pointer */
   const wv = $('#wave'), wi = wv.getContext('2d');
-  let waveSeen = false, t = 0;
+  let waveSeen = false, t = 0, talking = false;
   function wave() {
     if (!waveSeen) return;
     const w = wv.clientWidth, h = wv.clientHeight;
@@ -395,7 +408,7 @@ def step(snake, direction):
     const box = wv.getBoundingClientRect();
     for (let i = 0; i * 9 < w; i += 1) {
       const near = Math.max(0, 1 - Math.hypot(box.left + i * 9 - mouse.x, box.top + h / 2 - mouse.y) / 120);
-      const tall = 5 + Math.abs(Math.sin(t + i * .45) * Math.sin(t * .7 + i * .17)) * (h - 14) * (.6 + near * .5);
+      const tall = 5 + Math.abs(Math.sin(t + i * .45) * Math.sin(t * .7 + i * .17)) * (h - 14) * (talking ? .9 : .12 + near * .5);
       wi.fillRect(i * 9, (h - tall) / 2, 4, tall);
     }
   }
@@ -437,6 +450,18 @@ def step(snake, direction):
     }, 30);
   }
   title.addEventListener('pointerenter', decode);
+  function scramble(el) {
+    const node = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (still || !node || el.busy) return;
+    const real = node.textContent;
+    let step = 0;
+    el.busy = setInterval(() => {
+      step += 1;
+      node.textContent = [...real].map((c, i) => i < step || c === ' ' ? c : '01<>/#$'[Math.random() * 7 | 0]).join('');
+      if (step >= real.length) { clearInterval(el.busy); el.busy = 0; node.textContent = real; }
+    }, 32);
+  }
+  all('.badge,.tag').forEach((el) => { el.addEventListener('pointerenter', () => scramble(el)); setTimeout(() => scramble(el), 500); });
 
   /* tilt, glare, spotlight, magnets */
   let moved = null, queued = false;
@@ -462,7 +487,7 @@ def step(snake, direction):
     }
   }
   addEventListener('pointermove', (e) => {
-    mouse.x = e.clientX; mouse.y = e.clientY; moved = e;
+    mouse.speed = Math.hypot(e.movementX, e.movementY); mouse.x = e.clientX; mouse.y = e.clientY; moved = e;
     if (!queued) { queued = true; requestAnimationFrame(follow); }
   }, { passive: true });
   addEventListener('pointerdown', (e) => {
@@ -521,14 +546,33 @@ def step(snake, direction):
     $('#brand').textContent = code ? 'OmniCode' : 'OmniChat';
     code ? type($('#codeReply'), answers['Make a small game']) : chat();
   });
-  $('#model').onchange = chat;
+  $('#model').onchange = () => { $('#cost').textContent = $('#model').selectedOptions[0].dataset.cost; chat(); };
   all('[data-ask]').forEach((b) => b.onclick = () => type($('#codeReply'), answers[b.dataset.ask]));
   all('[data-persona]').forEach((b) => b.onclick = () => press(all('[data-persona]'), b));
-  $('#lock').onclick = (e) => {
-    const on = e.currentTarget.getAttribute('aria-checked') !== 'true';
-    e.currentTarget.setAttribute('aria-checked', String(on));
-    e.currentTarget.querySelector('span').textContent = on ? 'Tools: Ask first' : 'Tools: Off';
-    e.currentTarget.querySelector('i').className = `ph-duotone ${on ? 'ph-lock-key' : 'ph-lock-open'}`;
+  const perms = {
+    off: ['ph-prohibit', 'Plain chat. The model cannot touch anything.'],
+    read: ['ph-eye', 'Reads files and searches the web. Nothing is changed.'],
+    review: ['ph-lock-key', 'Reads and searches by itself. Asks before it changes a file or runs a command.'],
+    auto: ['ph-lightning', 'Also writes files in the workspace without asking. Commands and apps still ask.'],
+    full: ['ph-warning', 'Never asks, even to delete. A web page it reads could trick it.']
+  };
+  all('[data-perm]').forEach((b) => b.onclick = () => {
+    press(all('[data-perm]'), b);
+    const [icon, words] = perms[b.dataset.perm], note = $('#permNote');
+    note.querySelector('i').className = `ph-duotone ${icon}`;
+    note.querySelector('span').textContent = words;
+    note.classList.add('glow');
+    setTimeout(() => note.classList.remove('glow'), 700);
+  });
+  $('#canvasToggle').onclick = (e) => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    $('[data-screen=chat]').classList.toggle('solo', !on);
+  };
+  $('#voice').onclick = (e) => {
+    talking = !talking;
+    e.currentTarget.setAttribute('aria-pressed', String(talking));
+    if (still) run();
   };
   let hide = 0;
   $('#ide').onclick = () => {
