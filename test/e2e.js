@@ -45,6 +45,22 @@ async function run(win) {
   const stub = `window.puter={ai:{chat:async(m,o)=>{window.sent=m;if(o.model.includes('sonnet')&&m.at(-1).content.includes('FAILME'))throw new Error('no credit');return (async function*(){yield{text:'Answer from '+o.model+' about pineapple.'}})()}},auth:{isSignedIn:()=>true,getMonthlyUsage:async()=>({allowanceInfo:{remaining:12345678,monthUsageAllowance:50000000}})}};
     const real=window.realFetch||=window.fetch; window.fetch=(u,o)=>String(u).includes('api.github.com')?Promise.resolve(new Response(JSON.stringify({tag_name:'v99.0.0',html_url:'https://github.com/robloxguyscripts-jpg/OmniChat/releases'}))):real(u,o);`;
   await wait(2500);
+  // Puter's real script is boxed: its own origin, and no way into the app.
+  const box = wc.mainFrame.framesInSubtree.find((f) => f.url.endsWith('/puter.html'));
+  const inBox = (code) => box.executeJavaScript(`(async()=>{${code}})()`, true);
+  for (let i = 0; i < 40 && !await inBox('return !!window.puter?.ai').catch(() => false); i += 1) await wait(500);
+  check('the Puter script loads in its own frame', await inBox('return !!window.puter?.ai && location.hostname === "localhost"'));
+  check('and not in the app page', await js(`return !document.querySelector('script[src*="puter.com"]')`));
+  check('the frame cannot reach the app, its storage or its tools', await inBox('let seen = []; try { seen.push(parent.localStorage.length) } catch {} try { seen.push(parent.document.title) } catch {} return (!seen.length && !window.omni && !localStorage.getItem("omnichat.chats")) || [seen, typeof window.omni]'));
+  check('the frame address serves nothing of the app', await inBox('return (await fetch("/")).status === 404 && (await fetch("/src/app.js")).status === 404'));
+  // Puter is faked inside the frame, so this goes through the real bridge.
+  await inBox(`window.puter.ai.chat = async (messages) => { if (messages[0].content === 'fail') throw { error: { message: 'boxed failure' } }; return (async function* () { yield { text: 'through ' }; yield { text: 'the box' }; })(); };`);
+  check('a reply streams through the frame', await js(`let text=''; for await (const part of await window.puter.ai.chat([{role:'user',content:'hi'}],{stream:true})) text+=part.text; return text==='through the box' || text`));
+  check('and so does an error', await js(`return window.puter.ai.chat([{role:'user',content:'fail'}],{}).then(()=>'no error',(e)=>e.error?.message==='boxed failure' || JSON.stringify(e))`));
+  check('the sign-in cover closes afterwards', await js(`return !$('#puterBox').classList.contains('open')`));
+  await js(`$('#input').value='hello box';$('#input').dispatchEvent(new Event('input'));$('#sendBtn').click();await wait(2000);`);
+  check('a chat in the app goes through the frame', await js(`return $('.message.assistant')?.innerText.includes('through the box') || $('.thread').innerText`));
+  await js(`$('#newChatBtn').click();`);
   await js(stub);
   const send = (text) => js(`$('#input').value=${JSON.stringify(text)};$('#input').dispatchEvent(new Event('input'));$('#sendBtn').click();await wait(1500);`);
 
@@ -296,6 +312,9 @@ async function run(win) {
   check('local model setup is offered', await js(`return !!$('#ollamaList [data-setup]') || $('#ollamaList').innerText.slice(0,200)`));
   await shot('local-setup');
   // On a system without zstd, pressing Set up explains instead of downloading.
+  // The machine may have an Ollama running; the app rightly needs no zstd then.
+  const realFetch = global.fetch;
+  global.fetch = (url, options) => (String(url).includes(':11434') ? Promise.reject(new TypeError('refused')) : realFetch(url, options));
   process.env.OMNI_NO_ZSTD = '1';
   await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/api/tags')?Promise.reject(new TypeError('refused')):real(u,o);$('#ollamaList [data-setup]').click();await wait(3000);window.fetch=real;`);
   check('a missing zstd is explained in a popup', await js(`return ($('#zstdOverlay').classList.contains('open') && $$('#zstdOverlay [data-command]').length===3) || $('#toast').textContent`));
@@ -303,6 +322,7 @@ async function run(win) {
   await js(`$('#zstdClose').click();await wait(300);`);
   check('and the popup closes', await js(`return !$('#zstdOverlay').classList.contains('open') && $('#ollamaOverlay').classList.contains('open')`));
   delete process.env.OMNI_NO_ZSTD;
+  global.fetch = realFetch;
   await js(`$('#ollamaClose').click();`);
 
   // A reply that hits the length limit is carried on, and a call cut in half is explained.

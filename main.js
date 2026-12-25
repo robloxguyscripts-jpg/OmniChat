@@ -30,6 +30,7 @@ const ROUTES = {
   '/src/styles.css': 'src/styles.css',
   '/src/app.js': 'src/app.js',
   '/src/providers.js': 'src/providers.js',
+  '/src/puter-bridge.js': 'src/puter-bridge.js',
   '/src/markdown.js': 'src/markdown.js',
   '/src/store.js': 'src/store.js',
   '/src/appearance.js': 'src/appearance.js',
@@ -49,6 +50,12 @@ const ROUTES = {
   '/vendor/marked.js': 'node_modules/marked/lib/marked.umd.js',
   '/vendor/purify.js': 'node_modules/dompurify/dist/purify.min.js',
   '/vendor/highlight.js': 'node_modules/@highlightjs/cdn-assets/highlight.min.js'
+};
+
+// Puter's script gets its own origin, which can load these two files only.
+const PUTER_ROUTES = {
+  '/puter.html': 'src/puter.html',
+  '/src/puter-frame.js': 'src/puter-frame.js'
 };
 
 const MIME = {
@@ -163,9 +170,10 @@ function startServer() {
   return new Promise((resolve, reject) => {
     server = http.createServer((req, res) => {
       const pathname = (req.url || '/').split('?')[0];
-      const file = Object.hasOwn(ROUTES, pathname) ? ROUTES[pathname] : null;
+      const routes = { [`127.0.0.1:${PORT}`]: ROUTES, [`localhost:${PORT}`]: PUTER_ROUTES }[req.headers.host];
+      const file = routes && Object.hasOwn(routes, pathname) ? routes[pathname] : null;
 
-      if (req.headers.host !== `127.0.0.1:${PORT}` || !file) {
+      if (!file) {
         res.writeHead(404).end();
         return;
       }

@@ -763,3 +763,7 @@ body.approval { border: 1px solid rgba(var(--accent-rgb), 0.45); box-shadow: ins
 .command span { width: 140px; flex: none; font-size: 12px; color: var(--muted); }
 .command code { flex: 1; min-width: 0; font: 12px var(--mono); }
 .command > i { color: var(--accent); }
+.puter-box { position: fixed; inset: 44px 0 0 0; z-index: 42; background: rgba(5, 6, 8, 0.7); backdrop-filter: blur(14px); opacity: 0; visibility: hidden; transition: opacity calc(0.3s * var(--t)) var(--ease), visibility calc(0.3s * var(--t)); }
+.puter-box.open { opacity: 1; visibility: visible; }
+.puter-box iframe { width: 100%; height: 100%; border: 0; color-scheme: light; }
+.puter-box > .btn { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; }

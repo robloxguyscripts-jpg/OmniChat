@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://js.puter.com https://challenges.cloudflare.com; style-src 'unsafe-inline'; font-src data: https:; img-src data: blob: https:; connect-src *; frame-src https://puter.com https://*.puter.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'">
+  <title>Puter</title>
+</head>
+<body>
+  <!-- Puter's script runs here, on its own origin, away from the app's chats,
+       keys and tools. Only the messages in puter-frame.js go in or out. -->
+  <script src="https://js.puter.com/v2/"></script>
+  <script src="/src/puter-frame.js"></script>
+</body>
+</html>

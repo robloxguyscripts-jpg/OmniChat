@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; script-src 'self' https://js.puter.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://unpkg.com https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src *; frame-src 'self' https://puter.com https://*.puter.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' data: https://unpkg.com https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src *; frame-src 'self' http://localhost:47615; object-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OmniChat</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -289,10 +289,14 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="https://js.puter.com/v2/"></script>
+  <div class="puter-box" id="puterBox">
+    <button type="button" class="btn"><i class="ph ph-x"></i> Close sign-in</button>
+    <iframe title="Puter" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals"></iframe>
+  </div>
   <script src="/vendor/marked.js"></script>
   <script src="/vendor/purify.js"></script>
   <script src="/vendor/highlight.js"></script>
+  <script type="module" src="/src/puter-bridge.js"></script>
   <script type="module" src="/src/app.js"></script>
 </body>
 </html>
