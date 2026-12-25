@@ -1,7 +1,7 @@
 // The workspace panel: the files on the left, the open ones as tabs, and buttons
 // to open them in an editor that is installed.
 import { escapeHtml } from './markdown.js';
-import { openCanvas, chooseRun, canvasKind } from './canvas.js';
+import { openCanvas, runInWindow, canvasKind } from './canvas.js';
 
 const $ = (selector) => document.querySelector(selector);
 const open = new Map(); // name -> { text, saved, changed }
@@ -138,7 +138,7 @@ export function initWorkspace(tell, hooks) {
     await save();
     hide();
     const lang = name.split('.').pop().toLowerCase();
-    if (canvasKind(lang) === 'run') chooseRun(open.get(name).text, lang);
+    if (canvasKind(lang) === 'run') runInWindow(open.get(name).text, lang);
     else openCanvas(open.get(name).text, lang, true);
   });
   $('#wsAsk').addEventListener('click', () => {

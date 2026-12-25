@@ -9,6 +9,11 @@ contextBridge.exposeInMainWorld('omni', {
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
   close: () => ipcRenderer.invoke('window:close'),
   version: () => ipcRenderer.invoke('app:version'),
+  setSize: (size, scale) => ipcRenderer.invoke('window:size', size, scale),
+  keyring: {
+    status: () => ipcRenderer.invoke('keyring:status'),
+    install: () => ipcRenderer.invoke('keyring:install')
+  },
   files: {
     list: () => ipcRenderer.invoke('files:list'),
     read: (name) => ipcRenderer.invoke('files:read', name),

@@ -1,15 +1,15 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, takeOver, pickTools, CALL_IT, MAX_STEPS } from './tools.js';
-import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama } from './providers.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
+import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
 import { initLibrary, openLibrary } from './ollama-library.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, BACKGROUNDS, HEX, accentColour, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
-import { initCanvas, openCanvas, chooseRun, closeRunChoice, canvasKind, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
+import { initCanvas, openCanvas, runInWindow, canvasKind, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
 import { initExtras, openToolbox } from './extras.js';
@@ -24,11 +24,26 @@ const PERSONAS = {
   coder: 'You are a senior software engineer. Give correct, production-ready code, name trade-offs and edge cases briefly, and prefer the simplest design that works.'
 };
 
-const SUGGESTIONS = [
-  ['ph-code', 'Build an HTML demo', 'Create a single-file HTML page with an animated analog clock.'],
-  ['ph-bug', 'Debug an error', 'Help me debug this error:\n\n'],
-  ['ph-text-aa', 'Tighten my writing', 'Rewrite this to be clearer and shorter:\n\n']
-];
+const SUGGESTIONS = {
+  chat: [
+    ['ph-chats-circle', 'Just chat', "Hey! Let's just chat. Ask me something about my day."],
+    ['ph-compass', 'Help me decide', "I'm trying to decide something. Ask me a few questions first. It's about "],
+    ['ph-calendar-check', 'Plan my day', 'Help me plan my day. Here is what I need to do: '],
+    ['ph-popcorn', 'Recommend something', 'Recommend something to watch, read or play. Ask what I like first.'],
+    ['ph-puzzle-piece', 'Play a word game', "Let's play a quick word game. Pick one and explain it in two lines."],
+    ['ph-text-aa', 'Tighten my writing', 'Rewrite this to be clearer and shorter:\n\n']
+  ],
+  code: [
+    ['ph-code', 'Build an HTML demo', 'Create a single-file HTML page with an animated analog clock.'],
+    ['ph-bug', 'Debug an error', 'Help me debug this error:\n\n'],
+    ['ph-terminal-window', 'Write a script', 'Write a Python script that '],
+    ['ph-book-open', 'Explain this code', 'Explain what this code does:\n\n'],
+    ['ph-magnifying-glass', 'Review my code', 'Review this code for bugs:\n\n'],
+    ['ph-game-controller', 'Make a small game', 'Create a single-file HTML snake game.']
+  ]
+};
+// One press to keep a casual talk going.
+const QUICK_REPLIES = ['Tell me more', 'Say it more simply', 'What do you think?', 'Give me an example'];
 
 const MAX_ATTACHMENTS = 6;
 
@@ -166,8 +181,8 @@ function updateStatus() {
   if (streams.size) [state, label] = ['busy', 'Generating'];
   else if (!navigator.onLine && models.some((m) => !['custom', 'ollama'].includes(m.provider))) [state, label] = ['off', 'Offline'];
   else if (!window.puter?.ai && models.some((m) => m.provider === 'puter')) [state, label] = ['off', 'Puter.js not loaded'];
-  $('#status').dataset.state = state;
-  $('#status').title = label;
+  // Only trouble is shown, on the model it concerns.
+  $('#modelPill').title = state === 'off' ? label : '';
 }
 
 function setArena(on) {
@@ -436,22 +451,32 @@ function appendMessage(message, animate) {
 }
 
 // The home screen greeting changes every few seconds.
-const GREETINGS = [
-  ['ph-hand-waving', "What's up?"],
-  ['ph-code', 'Hello, time to code?'],
-  ['ph-rocket-launch', 'What are we building today?'],
-  ['ph-bug', 'Got a bug to squash?'],
-  ['ph-lightbulb', 'Got an idea? Try it here.'],
-  ['ph-coffee', 'Grab a coffee. Ask away.']
-];
+const GREETINGS = {
+  chat: [
+    ['ph-hand-waving', "What's up?"],
+    ['ph-smiley', "How's your day going?"],
+    ['ph-chats-circle', "What's on your mind?"],
+    ['ph-lightbulb', 'Got an idea? Talk it through.'],
+    ['ph-coffee', 'Grab a coffee. Ask away.']
+  ],
+  code: [
+    ['ph-code', 'Hello, time to code?'],
+    ['ph-rocket-launch', 'What are we building today?'],
+    ['ph-bug', 'Got a bug to squash?']
+  ]
+};
 let greeting = 0;
-const greetingMarkup = () => `<span class="greet"><i class="ph-fill ${GREETINGS[greeting][0]}"></i>${GREETINGS[greeting][1]}</span>`;
+const modeSet = (sets) => sets[prefs.mode] || sets.chat;
+const greetingMarkup = () => {
+  const [icon, text] = modeSet(GREETINGS)[greeting % modeSet(GREETINGS).length];
+  return `<span class="greet"><i class="ph-fill ${icon}"></i>${text}</span>`;
+};
 setInterval(() => {
   const title = document.querySelector('.greeting');
   if (!title || document.hidden) return;
   title.classList.add('leaving');
   setTimeout(() => {
-    greeting = (greeting + 1) % GREETINGS.length;
+    greeting += 1;
     title.innerHTML = greetingMarkup();
     title.classList.remove('leaving');
   }, 380 / prefs.speed);
@@ -465,7 +490,7 @@ function renderThread() {
     thread.innerHTML = `<div class="empty">
       <h1 class="greeting stagger" style="--i:0">${greetingMarkup()}</h1>
       <p class="stagger" style="--i:1">Type below, speak, or paste a screenshot with ${window.omni?.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+V.</p>
-      <div class="suggestions">${SUGGESTIONS.map(([icon, title], i) => `<button class="stagger" style="--i:${i + 2}" data-suggestion="${i}"><i class="ph ${icon}"></i>${title}</button>`).join('')}</div>
+      <div class="suggestions">${modeSet(SUGGESTIONS).map(([icon, title], i) => `<button class="stagger" style="--i:${i + 2}" data-suggestion="${i}"><i class="ph ${icon}"></i>${title}</button>`).join('')}</div>
     </div>`;
   } else {
     for (const message of chat.messages) {
@@ -509,6 +534,8 @@ function updateSendButton() {
   if (!button.querySelector(`.${icon}`)) button.innerHTML = `<i class="ph-fill ${icon}"></i>`;
   const text = $('#input').value;
   button.disabled = !busy && !text.trim() && !attachments.length;
+  const last = activeChat()?.messages.at(-1);
+  $('#quickReplies').hidden = !(prefs.mode === 'chat' && !busy && !text && last?.role === 'assistant' && last.content && !last.error);
   $('#counter').textContent = text ? `${text.length.toLocaleString()} chars · ~${Math.ceil(text.length / 4).toLocaleString()} tokens` : '';
 }
 
@@ -524,7 +551,7 @@ function systemPrompt() {
 // Code mode, the default, is for building things; chat mode is for talking.
 const MODE_PROMPTS = {
   code: 'You are in code mode: the user is building software. Give working, complete code. When asked for a program or script (Python, C, C++ or Java), put the whole program in one fenced code block tagged with its language: the app opens it and runs it itself, so do not save it to a file, run it with a tool or ask the user to open it. Use the file tools when the user asks for files or works on an existing or multi-file project; then read a file before changing it. Keep the explanation short.',
-  chat: 'You are in chat mode: talk naturally and answer directly. Write code or change files only when asked for.'
+  chat: 'You are in chat mode: talk like a friendly person. Match the length and tone of the message, so small talk gets a short, warm reply without headings or lists, and a follow-up question when it helps. Answer directly. Write code or change files only when asked for.'
 };
 
 // A program that was asked for opens in the Canvas and runs there. Running
@@ -572,7 +599,7 @@ async function showFile(file, run) {
   if (!result || result.error) return toast(result?.error || 'The file could not be read.');
   const lang = file.split('.').pop().toLowerCase();
   // A click asks where to run; a run the model asked for starts in the app.
-  if (run === 'ask' && canvasKind(lang) === 'run') return chooseRun(result.text, lang);
+  if (run === 'ask' && canvasKind(lang) === 'run') return runInWindow(result.text, lang);
   openCanvas(result.text, lang, !!run);
 }
 
@@ -585,12 +612,21 @@ function applyMode() {
     button.firstElementChild.classList.toggle('ph', !on);
   });
   $('#filesBtn').hidden = prefs.mode !== 'code';
+  document.body.dataset.brand = prefs.mode;
+  document.querySelector('.brand-name').setAttribute('aria-label', prefs.mode === 'code' ? 'OmniCode' : 'OmniChat');
+  // Senior Coder is for Code mode only.
+  const coder = $('#personaSelect').querySelector('[value="coder"]');
+  if (coder) coder.hidden = coder.disabled = prefs.mode !== 'code';
+  if (prefs.mode !== 'code' && prefs.persona === 'coder') setPersona('default');
+  else requestAnimationFrame(renderPersona);
 }
 function setMode(mode) {
   if (prefs.mode === mode) return;
   prefs.mode = mode;
   persistPrefs();
   applyMode();
+  if (!activeChat()?.messages.length) renderThread();
+  else updateSendButton();
 }
 $('#appMode').addEventListener('click', (event) => {
   const button = event.target.closest('[data-appmode]');
@@ -651,16 +687,25 @@ async function run(chat, reply, entry, { only, background } = {}) {
     const offered = reply.arena ? [] : await unlessStopped(availableTools(), signal);
     const asked = chat.messages[chat.messages.indexOf(reply) - 1]?.content || '';
     const allowed = only ? offered.filter((t) => only.includes(t.name)) : offered;
-    const tools = entry.provider === 'ollama' && !only ? pickTools(asked, allowed) : allowed;
+    const tools = entry.provider === 'ollama' && !only
+      ? await unlessStopped(routeTools(asked, allowed, (choices) => chooseRoute(entry.model, asked, choices, signal)), signal)
+      : allowed;
+    const plain = entry.provider === 'ollama' && !wantsCode(asked, chat.messages[chat.messages.indexOf(reply) - 2]?.content);
+    if (plain) {
+      if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
+      messages[0] = { ...messages[0], content: [messages[0].content, 'This message is not about coding. Answer in words only: no code and no scripts.'].filter(Boolean).join('\n\n') };
+    }
     if (tools.length) {
       if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
-      messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
+      messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools, entry.provider === 'ollama')].filter(Boolean).join('\n\n') };
     }
     let continuing = false; // the next part belongs straight after the last
     let reminded = false;
     let taken = false; // a handed-back command was run for a local model
     let failures = 0; // tool calls that failed one after another
     let written = null; // the last program the model saved to a file
+    const searches = []; // what web searches returned, to check the answer against
+    const local = entry.provider === 'ollama';
     for (let step = 0; ; step += 1) {
       const before = !reply.content ? '' : continuing ? reply.content : `${reply.content}\n\n`;
       continuing = false;
@@ -675,7 +720,8 @@ async function run(chat, reply, entry, { only, background } = {}) {
         onText: (text) => {
           if (signal.aborted) return;
           raw += text;
-          const visible = tools.length ? visibleText(raw) : raw;
+          const shown = tools.length ? visibleText(raw) : raw;
+          const visible = local ? tidy(shown) : shown;
           if (visible) reply.content = before + visible;
           persistSoon();
           if (!frame) frame = requestAnimationFrame(reveal);
@@ -702,7 +748,8 @@ async function run(chat, reply, entry, { only, background } = {}) {
       // A call with no closing tag ran out of room before it was finished.
       const unfinished = call.broken && (cut || !/<\/(tool_call|function_call)>/.test(raw));
       // The call itself is shown as a step, not as part of the answer.
-      reply.content = call.before ? before + call.before : before.trimEnd();
+      const said = local ? tidy(call.before || '') : call.before;
+      reply.content = said ? before + said : before.trimEnd();
       if (step >= MAX_STEPS) {
         reply.error = `Stopped after ${MAX_STEPS} tool steps. Ask it to continue.`;
         break;
@@ -744,7 +791,10 @@ async function run(chat, reply, entry, { only, background } = {}) {
       }
       const enough = failures >= 3 ? '\n\nThree tool calls in a row have failed. Do not call another: tell the user what failed and what they can do.' : '';
       messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) + enough });
+      if (call.name === 'web_search' && result.ok) searches.push(result.output);
     }
+    if (plain) reply.content = dropCode(reply.content);
+    if (local && reply.content && !signal.aborted) reply.content += factNote(reply.content, searches);
     if (!reply.content && !reply.tools) reply.error = 'The model returned an empty response.';
     else if (entry.provider === 'puter') estimateCost(reply, entry, chat);
     if (!signal.aborted && !background) runInApp(reply, chat, written);
@@ -1485,10 +1535,18 @@ $('#chatList').addEventListener('focusout', (event) => {
   if (event.target.classList.contains('rename-input') && renamingId) commitRename(true);
 });
 
+$('#quickReplies').innerHTML = QUICK_REPLIES.map((reply) => `<button type="button" class="pill">${reply}</button>`).join('');
+$('#quickReplies').addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  $('#input').value = button.textContent;
+  updateSendButton();
+  $('#sendBtn').click();
+});
 $('#thread').addEventListener('click', (event) => {
   const suggestion = event.target.closest('[data-suggestion]');
   if (suggestion) {
-    $('#input').value = SUGGESTIONS[suggestion.dataset.suggestion][2];
+    $('#input').value = modeSet(SUGGESTIONS)[suggestion.dataset.suggestion][2];
     autosize();
     updateSendButton();
     $('#input').focus();
@@ -1511,7 +1569,7 @@ $('#thread').addEventListener('click', (event) => {
     fork(id);
   } else if (action === 'run') {
     const block = button.closest('.code-block');
-    chooseRun(block.querySelector('code').textContent, block.dataset.lang);
+    runInWindow(block.querySelector('code').textContent, block.dataset.lang);
   } else if (action === 'preview') {
     togglePreview(button);
   } else if (action === 'regenerate') {
@@ -1739,7 +1797,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
-    if (isOpen('#runOverlay')) closeRunChoice();
+    if (isOpen('#keyringOverlay')) $('#keyringLater').click();
     else if (isOpen('#closeOverlay')) closeChoice('cancel');
     else if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();

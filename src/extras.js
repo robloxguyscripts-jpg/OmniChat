@@ -78,6 +78,11 @@ function renderTool() {
         <label class="check"><input type="checkbox" data-pref="askHotkey" ${prefs.askHotkey ? 'checked' : ''}>Highlight text anywhere, then press ${window.omni?.platform === 'darwin' ? 'Option' : 'Alt'}+Shift+Space to ask about it</label>
         <label class="check" ${window.omni?.platform === 'linux' ? 'hidden' : ''}><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
         <span id="hotkeyNote"></span></div>
+      <div class="tool-card spot"><strong><i class="ph-fill ph-frame-corners"></i>Size</strong>
+        <label class="pick">Text and controls<select data-size>${Object.entries({ auto: 'Auto (fits your screen)', small: 'Small', normal: 'Normal', large: 'Large', custom: 'Custom' }).map(([value, label]) => `<option value="${value}" ${prefs.uiSize === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+        <details class="size-more" ${prefs.uiSize === 'custom' ? 'open' : ''}><summary><i class="ph ph-sliders-horizontal"></i>Advanced: <span id="sizeValue">${Math.round(prefs.uiScale * 100)}%</span></summary>
+          <input type="range" data-scale min="70" max="160" step="5" value="${Math.round(prefs.uiScale * 100)}" aria-label="Exact size">
+          <button class="btn" id="sizeReset"><i class="ph ph-arrow-counter-clockwise"></i> Reset to Auto</button></details></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
         <label class="pick">Microphone<select data-mic><option value="">System default</option></select></label></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
@@ -142,6 +147,53 @@ async function changeAgent(change) {
   showAgentMode(state);
   if (change?.servers !== undefined) app.toast(state.servers === change.servers ? 'Servers saved' : 'Not saved');
   renderAgent();
+}
+
+/* ---------- size and keyring ---------- */
+
+function setSize(size, scale) {
+  if (size !== app.prefs.uiSize || scale !== app.prefs.uiScale) {
+    app.prefs.uiSize = size;
+    app.prefs.uiScale = scale;
+    app.persistPrefs();
+  }
+  window.omni?.setSize(size, scale);
+}
+
+// Looked for quietly: only a Linux computer that cannot encrypt keys hears of it.
+async function offerKeyring() {
+  if (app.prefs.keyringAsked) return;
+  const found = await window.omni?.keyring.status();
+  if (!found) return;
+  const where = { kde: 'KDE', gnome: 'a GNOME-style desktop', other: 'a desktop without one of its own' }[found.desktop];
+  $('#keyringText').textContent = `This computer has no system keyring, so API keys are saved unencrypted. For ${where}, install ${found.wallet}${found.command ? ' by pasting this into a terminal:' : ' with your software manager.'}`;
+  $('#keyringCommand').textContent = found.command;
+  $('#keyringRow').hidden = !found.command;
+  $('#keyringInstall').hidden = !found.canInstall;
+  $('#keyringOverlay').classList.add('open');
+}
+
+function bindKeyring() {
+  const close = () => $('#keyringOverlay').classList.remove('open');
+  $('#keyringLater').addEventListener('click', close);
+  $('#keyringNever').addEventListener('click', () => {
+    app.prefs.keyringAsked = true;
+    app.persistPrefs();
+    close();
+  });
+  $('#keyringCopy').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('#keyringCommand').textContent);
+    app.toast('Copied');
+  });
+  $('#keyringInstall').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    const done = await window.omni.keyring.install();
+    button.disabled = false;
+    if (!done) return app.toast('Not installed. You can paste the command into a terminal instead.');
+    close();
+    app.toast('Installed. Log out and back in to start using it.');
+  });
 }
 
 /* ---------- native options ---------- */
@@ -398,9 +450,23 @@ export async function initExtras(hooks) {
     } else if (event.target.closest('#backupExport')) exportBackup();
     else if (event.target.closest('#backupImport')) $('#backupFile').click();
     else if (event.target.closest('#updateCheck')) checkForUpdate(true);
+    else if (event.target.closest('#sizeReset')) {
+      setSize('auto', 1);
+      renderTool();
+    }
+  });
+  body.addEventListener('input', (event) => {
+    if ('scale' in event.target.dataset) $('#sizeValue').textContent = `${event.target.value}%`;
   });
   body.addEventListener('change', (event) => {
     if (event.target.id === 'backupFile' && event.target.files[0]) return importBackup(event.target.files[0]);
+    // Applied on letting go, so the slider does not move while it is dragged.
+    if ('scale' in event.target.dataset) {
+      setSize('custom', event.target.value / 100);
+      $('[data-size]').value = 'custom';
+      return;
+    }
+    if ('size' in event.target.dataset) return setSize(event.target.value, app.prefs.uiScale);
     if ('mic' in event.target.dataset) {
       app.prefs.mic = event.target.value;
       return app.persistPrefs();
@@ -424,7 +490,10 @@ export async function initExtras(hooks) {
   $('[data-update]').addEventListener('click', installUpdate);
   window.omni?.onUpdateProgress((percent) => { $('#updateBtn span').textContent = `${percent}%`; });
   $('#updateLater').addEventListener('click', () => $('#updateBanner').classList.remove('show'));
+  bindKeyring();
 
+  setSize(app.prefs.uiSize, app.prefs.uiScale);
+  offerKeyring();
   app.version = await window.omni?.version();
   applyNative();
   if (app.prefs.autoUpdateCheck) checkForUpdate(false);

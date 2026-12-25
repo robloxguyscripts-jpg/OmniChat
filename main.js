@@ -15,6 +15,15 @@ const selection = require('./selection');
 const { library } = require('./library');
 const { createLocalModels } = require('./local-models');
 const windowSize = require('./window-size');
+const keyring = require('./keyring');
+const vault = require('./vault');
+
+// A desktop Chromium does not know is given no keyring, even with one installed.
+if (process.platform === 'linux' && !app.commandLine.hasSwitch('password-store') && keyring.desktop(process.env) === 'other') {
+  app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
+}
+let sizing = { size: 'auto', scale: 1 };
+let resize = () => {};
 const workspace = require('./workspace');
 const path = require('node:path');
 
@@ -338,10 +347,12 @@ function createWindow() {
   const rescale = () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const bounds = mainWindow.getBounds();
-    const factor = windowSize.zoom(screen.getDisplayMatching(bounds).workArea, bounds.width);
+    const factor = windowSize.zoom(screen.getDisplayMatching(bounds).workArea, bounds.width, sizing.size, sizing.scale, bounds.height);
     if (Math.abs(contents.getZoomFactor() - factor) > 0.01) contents.setZoomFactor(factor);
   };
+  resize = rescale;
   contents.on('did-finish-load', rescale);
+  contents.once('did-finish-load', () => setTimeout(() => getAgent().warm(), 1500));
   for (const change of ['resize', 'moved', 'maximize', 'unmaximize']) mainWindow.on(change, rescale);
   screen.on('display-metrics-changed', rescale);
   mainWindow.on('closed', () => screen.removeListener('display-metrics-changed', rescale));
@@ -431,6 +442,20 @@ handleWindowControl('file:answer', (_win, id, yes) => {
 // Anything else is asked in its own window, as is everything while the app is out of sight.
 const askForTool = (details) => (details.code && mainWindow?.isVisible() && !mainWindow.isMinimized() ? propose(details) : askUser(details));
 handleWindowControl('app:version', () => app.getVersion());
+handleWindowControl('window:size', (_window, size, scale) => {
+  sizing = { size: String(size), scale: Number(scale) };
+  resize();
+});
+handleWindowControl('keyring:status', () => {
+  const found = vault.status();
+  return found && { desktop: found.desktop, wallet: found.wallet, command: found.command, canInstall: !!found.run };
+});
+// The command is worked out here; the page only says yes.
+handleWindowControl('keyring:install', () => new Promise((resolve) => {
+  const run = vault.status()?.run;
+  if (!run) return resolve(false);
+  require('node:child_process').execFile(run[0], run.slice(1), { timeout: 600000, maxBuffer: 1 << 24 }, (error) => resolve(!error));
+}));
 // Readable keys leave only for a backup the user has just approved.
 handleWindowControl('keys:export', async () => (await askUser({
   title: 'Put your API keys in the backup?', text: 'They are saved in the file as readable text. Anyone who has the file can use them.',
@@ -571,7 +596,7 @@ function getAgent() {
     fetcher: guard(session.fromPartition('web-tools')),
     ask: askForTool,
     openExternal: (url) => shell.openExternal(url),
-    openPath: (file) => shell.openPath(file)
+    openPath: openFile
   });
   return agent;
 }
@@ -623,7 +648,7 @@ handleWindowControl('agent:call', (_win, name, args) => getAgent().call(String(n
 // Running code from the Canvas. The page cannot run anything by itself: unless
 // tools are on Full access, each new piece of code is shown for a yes first.
 let runner = null;
-const getRunner = () => (runner ||= createRunner({ dir: path.join(app.getPath('userData'), 'toolchains'), fetcher: (url, options) => net.fetch(url, options) }));
+const getRunner = () => (runner ||= createRunner({ dir: path.join(app.getPath('userData'), 'toolchains'), bundled: path.join(process.resourcesPath, 'bundled'), fetcher: (url, options) => net.fetch(url, options) }));
 const allowedCode = new Set();
 // Why the code may not run, or nothing when it may.
 async function refusal(lang, code) {
@@ -646,12 +671,22 @@ handleWindowControl('code:external', async (_win, request) => {
   const lang = String(request?.lang);
   const code = String(request?.code);
   const refused = await refusal(lang, code);
-  if (refused) return refused.missing ? { ok: false, output: `${refused.label} is not installed. Use Run inside OmniChat to download it.` } : refused;
+  if (refused) return refused;
   const result = await getRunner().external(lang, code);
-  if (!result.ok) return result;
+  if (!result.ok) return { ...result, failed: true };
   const failure = await openTerminal(result.script);
   return failure ? { ok: false, output: failure } : { ok: true };
 });
+
+// A Python file is started with the Python found here, not with whatever the
+// computer has set for .py files, which can be wrong.
+async function openFile(file) {
+  if (/\.pyw?$/i.test(file)) {
+    const result = await getRunner().external('python', '', file);
+    if (result.ok) return openTerminal(result.script);
+  }
+  return shell.openPath(file);
+}
 
 async function openTerminal(script) {
   // Windows and macOS open a .cmd or .command file in a terminal by themselves.

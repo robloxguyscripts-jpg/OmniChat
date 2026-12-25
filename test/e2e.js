@@ -188,18 +188,17 @@ async function run(win) {
   await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\nprint("ran", 6*7)\\n\`\`\`'}})();`);
   await send('python please');
   await wait(1500);
-  await js(`$$('[data-action="run"]').at(-1).click();await wait(300);`);
-  check('Run asks inside or outside', await js(`return $('#runOverlay').classList.contains('open') && !!$('#runOutside')`) === true);
-  await shot('run-choice');
-  // Outside: a script for a terminal is made and handed to the system.
+  // Run makes a script for a terminal and hands it to the system.
   const { shell } = require('electron');
   const openPath = shell.openPath;
   let opened = '';
   shell.openPath = async (file) => { opened = file; return ''; };
-  await js(`$('#runOutside').click();await wait(4000);`);
-  check('Run outside opens a terminal script', process.platform === 'linux' || (fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('main.py')) || opened);
+  await js(`$$('[data-action="run"]').at(-1).click();await wait(4000);`);
+  if (process.platform === 'win32' && fs.existsSync(opened)) check('the script names the program by its full path', /^"[A-Za-z]:\\[^"]+\.exe"/m.test(fs.readFileSync(opened, 'utf8')) || fs.readFileSync(opened, 'utf8'));
+  check('Run opens a window with no question first', (process.platform === 'linux' || (fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('main.py'))) && await js(`return !$('#runOverlay')`) === true || opened);
   shell.openPath = openPath;
-  await js(`$$('[data-action="run"]').at(-1).click();await wait(300);$('#runInside').click();`);
+  // The Canvas still shows the raw output.
+  await js(`$$('[data-action="canvas"]').at(-1).click();await wait(500);$('#canvasStage [data-run]').click();`);
   const outcome = () => js(`return $('#canvasStage .run-out')?.textContent||''`);
   for (let i = 0; i < 30 && !/ran 42|not installed/.test(await outcome()); i += 1) await wait(1000);
   check('Run shows the output, or offers the download', /ran 42|not installed/.test(await outcome()) || await outcome());
@@ -213,7 +212,7 @@ async function run(win) {
     await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\n'+${JSON.stringify(code)}+'\\n\`\`\`'}})();`);
     await send('more python');
     await wait(1500);
-    await js(`$$('[data-action="run"]').at(-1).click();await wait(300);$('#runInside').click();`);
+    await js(`$$('[data-action="canvas"]').at(-1).click();await wait(500);$('#canvasStage [data-run]').click();`);
   };
   approve = false;
   await python(`${'# filler\n'.repeat(2600)}print("LAST-LINE")`);
@@ -460,9 +459,14 @@ async function run(win) {
   await js(`const b=$('#wsEditors [data-editor]');if(b){b.click();await wait(500);}`);
   check('the editor gets every open tab', !sent || [...sent].sort().join() === [...wanted].sort().join() && sent.at(-1) === 'made.py' || [sent, wanted]);
   files.open = opening;
-  await js(`$('#wsRun').click();await wait(800);$('#runInside').click();await wait(500);`);
-  for (let i = 0; i < 40 && !/edited outside 16|not installed/.test(await outcome()); i += 1) await wait(1000);
-  check('Run works from the panel', /edited outside 16|not installed/.test(await outcome()) || await outcome());
+  const sh = require('electron').shell;
+  const openIt = sh.openPath;
+  let script = '';
+  sh.openPath = async (file) => { script = file; return ''; };
+  await js(`$('#wsRun').click();`);
+  for (let i = 0; i < 40 && !script; i += 1) await wait(500);
+  check('Run from the panel opens a window', process.platform === 'linux' || /run\.(cmd|command)$/.test(script) || [script, await outcome()]);
+  sh.openPath = openIt;
   await js(`$('#canvasClose').click();await wait(400);`);
   approve = false;
 
@@ -471,6 +475,49 @@ async function run(win) {
     return ['hi','Hello!','how are you?','tell me a joke','explain recursion'].every((t)=>got(t)==='')
       && got('what is the weather today?')==='web_search,web_fetch' && got('create a folder called demo')==='run_command,write_file'
       && got('yes do it')==='web_search,web_fetch,run_command,write_file'`) === true);
+
+  check('a local model knows its MCP tools without being told', await js(`const {pickTools,toolPrompt}=await import('/src/tools.js');
+    const t=[{name:'calc__add',args:{},description:'Adds'},{name:'run_command',args:{},description:'Runs'}];const got=(x)=>pickTools(x,t).map((y)=>y.name).join();
+    return got('what is 2 plus 3?')==='calc__add' && got('hi')==='' && got('thanks so much!')===''
+      && /MCP server "calc"/.test(toolPrompt(t,true)) && /give its output/.test(toolPrompt(t,true)) && !/give its output/.test(toolPrompt(t))`) === true);
+
+  check('a question of fact is searched, not coded', await js(`const {pickTools,takeOver}=await import('/src/tools.js');
+    const all=[{name:'web_search'},{name:'run_command'}];const got=(x)=>pickTools(x,all).map((y)=>y.name).join();const code='\`\`\`python\\nimport requests\\n\`\`\`';
+    return ['whos us president','what is the newest python version','when does the next iphone come out','how much is a ps5','did the election happen'].every((q)=>got(q).startsWith('web_search')) && got('who are you?')==='' && takeOver(code,'whos us president',['web_search']).name==='web_search'
+      && !takeOver(code,'write python code to find who is the president',['web_search'])`) === true);
+
+  check('a local model chooses between answer, web, computer and MCP', await js(`const {routeTools}=await import('/src/tools.js');const {chooseRoute}=await import('/src/providers.js');
+    const all=['web_search','run_command','calc__add'].map((name)=>({name,description:''}));const got=async(t,r)=>(await routeTools(t,all,async()=>r)).map((x)=>x.name).join();
+    const real=window.fetch;let sent;window.fetch=async(u,o)=>{sent=JSON.parse(o.body);return new Response(JSON.stringify({message:{content:'{"route":"mcp"}'}}))};
+    const route=await chooseRoute('m','add 2 and 3',{answer:'a',mcp:'b'});window.fetch=real;
+    return route==='mcp' && sent.format.properties.route.enum.join()==='answer,mcp'
+      && await got('tallest mountain?','web')==='web_search' && await got('make a folder','computer')==='run_command' && await got('2 plus 3','mcp')==='calc__add'
+      && await got('tell me about cats','answer')==='' && await got('hi','web')==='' && await got('whos us president','answer')==='web_search'
+      && await got('create a folder',null)==='run_command,calc__add'`) === true);
+
+  check('a local reply loses its narration and gets a fact check', await js(`const {tidy,factNote}=await import('/src/tools.js');
+    const said="Let's web_search to find it.\\nIt is 2.61.\\n[Tools used for that earlier request, which is finished. x: feel free to ask!]\\nEnjoy.";
+    const a='ARTICLE from https://a.com/x\\nVersion 2.61',b='ARTICLE from https://b.com/y\\nVersion 2.2';
+    return tidy(said)==='It is 2.61.\\n\\nEnjoy.' && tidy('Let me explain how it works.')==='Let me explain how it works.'
+      && /2\\.61 is on only one page \\(a\\.com\\)/.test(factNote('It is 2.61.',[a+'\\n'+b])) && factNote('It is 2.61.',[a+'\\nARTICLE from https://c.com/z\\n2.61'])===''
+      && factNote('hello',[])===''`) === true);
+
+  check('a local model codes only when coding is wanted', await js(`const {wantsCode,dropCode}=await import('/src/tools.js');
+    const t='Version 2.2.\\n\\nHere is a simple Python script to check it:\\n\\n\`\`\`python\\nprint(1)\\n\`\`\`';
+    return !wantsCode('latest version of geometry dash') && !wantsCode('plan my day') && wantsCode('write me a C script') && wantsCode('I get an error') && wantsCode('make me a snake game') && wantsCode('yes do it','want a script?')
+      && dropCode(t)==='Version 2.2.' && dropCode('\`\`\`\\nfile list\\n\`\`\`').includes('file list')`) === true);
+
+  check('a question about a game item is looked up, not remembered', await js(`const {routeTools}=await import('/src/tools.js');
+    const all=[{name:'web_search',description:''}];const got=async(t)=>(await routeTools(t,all,async()=>'answer')).length;
+    return await got('what was the pirate token in fortnite')===1 && await got('what was the pirate token')===1 && await got('tell me about the new minecraft update')===1
+      && await got('what is recursion')===0 && await got('plan my day')===0`) === true);
+
+  const brand = () => js(`await wait(900);document.getAnimations().forEach((a)=>{try{a.finish()}catch{}});const seen=(e)=>getComputedStyle(e).opacity==='1';return [...$$('.brand-name > span')].filter(seen).map((e)=>e.textContent).join()+' '+(getComputedStyle($('#personas [data-persona="coder"]')).display!=='none')`);
+  await js(`$('[data-appmode="code"]').click()`);
+  const inCode = await brand();
+  await js(`$('#personas [data-persona="coder"]').click();$('[data-appmode="chat"]').click()`);
+  const inChat = await brand();
+  check('the name and Senior Coder follow the mode', inCode === 'OmniCode true' && inChat === 'OmniChat false' && await js(`return $('#personaSelect').value`) === 'default' || [inCode, inChat]);
 
   // A code file a tool wants to write is shown in the app first.
   await js(`$('#toolBtn').click();await wait(200);$('[data-tool="tools"]').click();await wait(300);$('[data-mode="review"]').click();await wait(600);$('#toolClose').click();`);
@@ -513,6 +560,27 @@ async function run(win) {
   // Back to a Puter model and no keys for what follows.
   await js(`$('#settingsBtn').click();await wait(300);const f=$('#settingsForm');for(const n of ['groqKey','customKey','customBase','customModels'])f.elements[n].value='';f.requestSubmit();await wait(400);`);
 
+  check('no flashing light next to the name', await js(`return !$('#status')`) === true);
+  const size = require(path.join(root, 'window-size.js'));
+  const screenArea = { width: 1920, height: 1040 };
+  check('a chosen size is used', JSON.stringify([['small'], ['normal'], ['large'], ['custom', 1.45], ['custom', 9]].map(([s, v]) => size.zoom(screenArea, 1920, s, v))) === '[0.85,1,1.2,1.45,1.6]');
+  const zoomNow = () => wc.getZoomFactor();
+  await js(`$('#toolboxBtn')?.click()`);
+  const picked = await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const s=$('[data-size]');if(!s)return false;s.value='small';s.dispatchEvent(new Event('change',{bubbles:true}));await wait(500);return true`);
+  check('picking Small draws the app smaller', picked === true && Math.abs(zoomNow() - 0.85) < 0.01 || [picked, zoomNow()]);
+  await js(`const r=$('[data-scale]');r.value=110;r.dispatchEvent(new Event('change',{bubbles:true}));await wait(500)`);
+  check('the advanced slider sets an exact size', Math.abs(zoomNow() - 1.1) < 0.02 && await js(`return $('[data-size]').value`) === 'custom' || zoomNow());
+  await js(`$('#sizeReset').click();await wait(500);$('#toolClose').click();await wait(300)`);
+  check('reset goes back to automatic', await js(`return JSON.parse(localStorage.getItem('omnichat.prefs')).uiSize`) === 'auto');
+
+  const cards = () => js(`return $$('.suggestions button').map((b)=>b.textContent.trim()).join()`);
+  await js(`$('#newChat')?.click();$('[data-appmode="chat"]').click();await wait(400)`);
+  const chatCards = await cards();
+  await js(`$('[data-appmode="code"]').click();await wait(400)`);
+  const codeCards = await cards();
+  await js(`$('[data-appmode="chat"]').click();await wait(400)`);
+  check('each mode has its own starter cards', /Just chat/.test(chatCards) && /Debug an error/.test(codeCards) && !/Just chat/.test(codeCards) || [chatCards, codeCards]);
+
   // The up button goes back to the prompt that scrolled away.
   await js(`$('#newChatBtn').click();window.puter.ai.chat=async()=>(async function*(){yield{text:'A long line.\\n\\n'.repeat(80)}})();`);
   await send('first question');
@@ -526,11 +594,10 @@ async function run(win) {
   check('it scrolls up to the last prompt', await offset() < startedAt && await js(`return Math.abs($$('.message.user').at(-1).getBoundingClientRect().top - $('#scroll').getBoundingClientRect().top - 12) < 40`) === true);
 
   // The window is sized to its screen.
-  const size = require(path.join(root, 'window-size.js'));
   const area = (width, height) => ({ x: 0, y: 0, width, height });
   const is = (got, want) => (got.width === want[0] && got.height === want[1]) || got;
   check('a big screen opens a bigger window', is(size.opening(area(3840, 2112)), [2880, 1584]));
-  check('the app is drawn to suit the screen', JSON.stringify([size.zoom(area(1920, 1040)), size.zoom(area(2560, 1400)), size.zoom(area(1366, 728)), size.zoom(area(3840, 2112)), size.zoom(area(3840, 2112), 1000)]) === "[1,1.35,0.85,1.5,1]");
+  check('the app is drawn to suit the screen', JSON.stringify([size.zoom(area(1920, 1040)), size.zoom(area(2560, 1400)), size.zoom(area(1366, 728)), size.zoom(area(3840, 2112)), size.zoom(area(3840, 2112), 1000)]) === "[1.05,1.4,0.85,1.5,1]");
   check('a usual screen keeps at least the usual size', is(size.opening(area(1920, 1040)), [1440, 820]));
   check('a small screen is not overfilled', is(size.opening(area(1024, 728)), [1024, 728]));
   check('a window too big for its screen is pulled inside', JSON.stringify(size.inside({ x: 900, y: 50, width: 1440, height: 820 }, area(1280, 680))) === '{"width":1280,"height":680,"x":0,"y":0}' || 'wrong');

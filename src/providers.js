@@ -455,6 +455,33 @@ export async function listProviderModels(provider, settings) {
 const BUSY = new Set([429, 500, 502, 503, 529]);
 const pause = (ms, signal) => abortable(new Promise((resolve) => setTimeout(resolve, ms)), signal);
 
+// Asks a local model which kind of help a message needs. Its reply is held to
+// the listed choices, so even a small model cannot wander. Null when it fails.
+export async function chooseRoute(model, message, choices, signal, base = OLLAMA_URL) {
+  const names = Object.keys(choices);
+  try {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      signal: AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])]),
+      body: JSON.stringify({
+        model,
+        stream: false,
+        keep_alive: OLLAMA_KEEP,
+        options: { num_ctx: OLLAMA_CONTEXT, temperature: 0, num_predict: 30 },
+        format: { type: 'object', properties: { route: { type: 'string', enum: names } }, required: ['route'] },
+        messages: [
+          { role: 'system', content: `Pick what is needed to answer the user's message. Reply as JSON: {"route": "..."}.\n${names.map((name) => `${name}: ${choices[name]}`).join('\n')}` },
+          { role: 'user', content: message.slice(0, 2000) }
+        ]
+      })
+    });
+    const route = JSON.parse((await response.json()).message.content).route;
+    return names.includes(route) ? route : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools }) {
   let received = false;
   // Puter may be waiting on its sign-in window, which must not be timed out.

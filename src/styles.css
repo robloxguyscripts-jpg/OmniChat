@@ -373,10 +373,12 @@ fieldset input:focus { border-color: rgba(var(--accent-rgb), 0.55); }
 /* Titlebar additions */
 .titlebar-left { gap: 10px; }
 .titlebar-left > .model-switcher .model-pill-name { max-width: 190px; }
-.status { width: 7px; height: 7px; border-radius: 50%; background: #3DDC97; color: #3DDC97; animation: live 2s ease-out infinite; -webkit-app-region: no-drag; }
-.status[data-state="busy"] { background: var(--accent); color: var(--accent); animation-duration: 0.9s; }
-.status[data-state="off"] { background: #FF5A6E; color: #FF5A6E; }
-@keyframes live { 0% { box-shadow: 0 0 0 0 currentColor; } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+.keyring-command { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 6px 6px 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+.keyring-command code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; user-select: text; }
+.keyring-command[hidden], #keyringInstall[hidden] { display: none; }
+.size-more summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; }
+.size-more[open] summary { margin-bottom: 8px; }
+.size-more input[type="range"] { width: 100%; accent-color: var(--accent); }
 .title-tools { display: flex; gap: 2px; margin-left: auto; margin-right: 8px; }
 .tool-btn { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .tool-btn.active { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.5); background: rgba(var(--accent-rgb), 0.1); }
@@ -588,7 +590,27 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 .jump-btn { bottom: calc(100% + 8px); z-index: 5; }
 .jump-btn { transition: opacity calc(0.25s * var(--t)), transform calc(0.3s * var(--t)) var(--spring); }
 .jump-btn:hover { transform: translateY(-2px); color: var(--accent); }
-#upBtn { margin-left: -54px; }
+/* Room is used: a wider column, a fuller home screen and a taller text bar. */
+.thread, .composer-wrap { max-width: 920px; }
+.empty { width: min(100%, 800px); }
+.empty h1 { font-size: clamp(24px, 3.4vw, 34px); }
+.empty p { font-size: 14.5px; margin-top: 8px; }
+.suggestions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
+.suggestions button { gap: 10px; padding: 18px 18px; border-radius: 12px; font-size: 13.5px; text-align: left; }
+.suggestions i { font-size: 18px; color: var(--accent); }
+.composer-wrap .dock textarea { min-height: 52px; font-size: 14.5px; }
+.quick-replies { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; animation: rise-in calc(0.35s * var(--t)) var(--spring); }
+.quick-replies[hidden] { display: none; }
+.quick-replies button { padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--side); font-size: 12.5px; color: var(--muted); transition: translate calc(0.25s * var(--t)) var(--spring), border-color calc(0.25s * var(--t)); }
+.quick-replies button:hover { translate: 0 -2px; border-color: rgba(var(--accent-rgb), 0.6); color: var(--text); }
+/* A short window keeps four cards, so nothing is pushed out of sight. */
+@media (max-width: 1100px) { .suggestions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-height: 700px) { .suggestions { grid-template-columns: repeat(2, minmax(0, 1fr)); } .suggestions button:nth-child(n+5) { display: none; } .suggestions { margin-top: 18px; } .suggestions button { padding: 12px 14px; } }
+
+/* The arrows sit at the side, clear of the text, the up arrow above. */
+.jump-btn { left: auto; right: 0; margin-left: 0; }
+#upBtn { bottom: calc(100% + 48px); }
+@media (min-width: 1200px) { .jump-btn { right: -20px; } }
 .canvas-ask [hidden] { display: none; }
 .canvas-ask input { flex: 1; min-width: 120px; padding: 6px 9px; border: 1px solid rgba(var(--accent-rgb), 0.6); border-radius: 7px; background: var(--canvas); color: var(--text); font-size: 12.5px; outline: none; }
 #personas { overflow-x: auto; scrollbar-width: none; }
@@ -649,6 +671,19 @@ body[data-platform="darwin"] :is(#minBtn, #maxBtn, #closeBtn) { display: none; }
 .btn:hover > i, #toolTabs button:hover > i { scale: 1.2; }
 .brand-mark, .send-btn, .dock, .model-pill { transition: rotate calc(0.6s * var(--t)) var(--spring), background-color calc(0.3s * var(--t)), box-shadow calc(0.3s * var(--t)), border-color calc(0.3s * var(--t)), color calc(0.3s * var(--t)), opacity calc(0.2s * var(--t)), translate calc(0.25s * var(--t)) var(--spring); }
 .brand:hover .brand-mark { rotate: 180deg; }
+/* Code mode: the diamond runs off, the code icon runs in and the name swaps. */
+body[data-brand="chat"] #personas [data-persona="coder"] { display: none; }
+.brand-logo { position: relative; display: grid; place-items: center; width: 16px; height: 16px; }
+.brand-logo > * { grid-area: 1 / 1; }
+.brand-code { font-size: 17px; color: var(--accent); opacity: 0; translate: 22px 0; rotate: 90deg; text-shadow: 0 0 12px rgba(var(--accent-rgb), 0.8); }
+.brand-logo > .brand-mark, .brand-logo > .brand-code { transition: translate calc(0.55s * var(--t)) var(--spring), rotate calc(0.6s * var(--t)) var(--spring), opacity calc(0.3s * var(--t)), scale calc(0.55s * var(--t)) var(--spring); }
+.brand-name { display: grid; }
+.brand-name > span { grid-area: 1 / 1; transition: translate calc(0.45s * var(--t)) var(--spring), opacity calc(0.3s * var(--t)), filter calc(0.35s * var(--t)); }
+.brand-name > span:last-child { opacity: 0; translate: 0 12px; filter: blur(5px); }
+body[data-brand="code"] .brand-logo > .brand-mark { translate: -24px 0; rotate: -200deg; opacity: 0; scale: 0.4; }
+body[data-brand="code"] .brand-code { opacity: 1; translate: 0 0; rotate: 0deg; }
+body[data-brand="code"] .brand-name > span:first-child { opacity: 0; translate: 0 -12px; filter: blur(5px); }
+body[data-brand="code"] .brand-name > span:last-child { opacity: 1; translate: 0 0; filter: none; }
 .model-pill:hover { translate: 0 -1px; }
 
 /* API key check and model picker */

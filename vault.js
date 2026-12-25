@@ -31,4 +31,9 @@ function open(value) {
   }
 }
 
-module.exports = { PREFIX, seal, open };
+// Null when keys can be encrypted here; otherwise how to get a keyring.
+function status() {
+  return process.platform === 'linux' && !usable() ? require('./keyring').plan(process.env) : null;
+}
+
+module.exports = { PREFIX, seal, open, status };

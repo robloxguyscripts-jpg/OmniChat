@@ -105,8 +105,15 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - Opens your workspace in VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA
 - Run Python, C, C++ and Java inside the app, from a reply, a saved file or the workspace panel
 - API keys are kept outside the app's page: it only holds a stand-in, and the key is added as a request leaves, only to that provider
-- Text and controls scale to your screen by themselves
-- **Run** asks whether to run inside OmniChat or in your own terminal
+- Text and controls scale to your screen by themselves, or pick a size in Toolbox > App
+- MCP servers start with the app, so the first message does not wait for them
+- Python comes with the app, so it runs without a download
+- A local model writes code only when you ask for it or are talking about coding
+- With a local model, a searched version number or price found on fewer than two pages is marked as unconfirmed
+- A local model first decides what a message needs: a plain answer, a web search, your computer or your MCP tools
+- Chat mode has its own greetings and starter cards, warmer replies and one-press follow-ups
+- On Linux without a system keyring, OmniChat offers to install one so your API keys can be encrypted
+- **Run** opens a command prompt or terminal window; **Open in Canvas** shows the raw output inside the app
 - An up button glides back to your earlier prompt
 - Rename a file with the pen before saving it
 - Opening in your editor brings all the tabs you have open

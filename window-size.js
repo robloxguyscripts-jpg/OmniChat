@@ -22,11 +22,15 @@ function inside(bounds, area) {
   return { width, height, x: clamp(bounds.x, area.x, area.width, width), y: clamp(bounds.y, area.y, area.height, height) };
 }
 
-// How large to draw the app: bigger on big screens, a little smaller on small
-// ones, and never so large that a narrow window stops fitting.
-function zoom(area, width = area.width) {
-  const wanted = Math.max(0.85, Math.min(1.5, area.width / 1920, area.height / 1040));
-  const fits = Math.max(Math.min(wanted, 1), width / 1100);
+const SIZES = { small: 0.85, normal: 1, large: 1.2 };
+
+// How large to draw the app: the chosen size, or by itself bigger on big
+// screens and a little smaller on small ones. Never so large that a narrow
+// window stops fitting.
+function zoom(area, width = area.width, size = 'auto', custom = 1, height = area.height) {
+  const chosen = size === 'custom' ? Math.max(0.7, Math.min(1.6, Number(custom) || 1)) : SIZES[size];
+  const wanted = chosen || Math.max(0.85, Math.min(1.5, area.width / 1800, area.height / 990));
+  const fits = Math.max(Math.min(wanted, 1), Math.min(width / 1100, height / 640));
   return Math.round(Math.min(wanted, fits) * 20) / 20;
 }
 

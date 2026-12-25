@@ -41,6 +41,16 @@ function createKeys({ file, seal = vault.seal, open = vault.open }) {
     write();
   }
 
+  // Keys kept as they were for want of a keyring are encrypted once there is one.
+  for (const entry of Object.values(saved)) {
+    const sealed = typeof entry.plain === 'string' && seal(entry.plain);
+    if (!sealed) continue;
+    entry.sealed = sealed;
+    delete entry.plain;
+    write();
+  }
+
+  // Decrypted only when needed and not kept, so it stays in memory briefly.
   const read = (name) => {
     const entry = saved[name];
     return entry ? entry.plain ?? open(entry.sealed) : null;

@@ -33,6 +33,22 @@ app.whenReady().then(async () => {
   const runner = createRunner({ dir: path.join(temp, 'toolchains'), system: !downloads, fetcher });
   try {
     check('other languages are refused', (await runner.status('rust')).supported === false);
+    // Python packed with the app is unpacked on first use, with nothing fetched.
+    const packed = path.join(temp, 'packed');
+    const inside = path.join(temp, 'made', 'python', process.platform === 'win32' ? '' : 'bin');
+    fs.mkdirSync(inside, { recursive: true });
+    fs.mkdirSync(packed);
+    fs.writeFileSync(path.join(inside, process.platform === 'win32' ? 'python.exe' : 'python3'), 'stand-in');
+    const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+    require('node:child_process').execFileSync(tar, ['-czf', path.join(packed, 'python.tar.gz'), '-C', path.join(temp, 'made'), 'python']);
+    const fresh = createRunner({ dir: path.join(temp, 'from-app'), system: false, bundled: packed, fetcher: () => { throw new Error('nothing should be fetched'); } });
+    check('Python packed with the app needs no download', !(await fresh.status('python')).missing);
+    // In a build, the real one is unpacked and run.
+    if (process.env.BUNDLED) {
+      const real = createRunner({ dir: path.join(temp, 'real'), system: false, bundled: path.resolve(process.env.BUNDLED), fetcher });
+      const out = await real.run('python', 'print(6*7)');
+      check('the Python in this build runs', out.ok && out.output.includes('42') || out.output.slice(0, 500));
+    }
     for (const [lang, code] of Object.entries(PROGRAMS)) {
       const state = await runner.status(lang);
       if (state.missing && !downloads) {
@@ -66,6 +82,13 @@ app.whenReady().then(async () => {
     }
     const broken = await runner.run('python', 'print(');
     check('errors are shown', !broken.ok && /SyntaxError/.test(broken.output) || broken.output.slice(0, 300));
+    if ((await runner.status('python')).supported && !(await runner.status('python')).missing) {
+      const file = path.join(temp, 'beside.py');
+      fs.writeFileSync(file, 'print(1)');
+      const opened = await runner.external('python', '', file);
+      const script = fs.readFileSync(opened.script, 'utf8');
+      check('a python file is run where it is, by the full path', opened.ok && script.includes(temp) && script.includes('beside.py') && (process.platform !== 'win32' || /^"[A-Za-z]:/m.test(script)) || script);
+    }
   } catch (error) {
     check(error.message, false);
   }
