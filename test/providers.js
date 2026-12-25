@@ -118,6 +118,32 @@ async function inPage() {
   results.push(['ollama native tool call', (own === written && sent.tools[0].function.name === 'web_search') || own]);
   results.push(['ollama is given a context big enough for tool results', (url.endsWith('/api/chat') && sent.options.num_ctx >= 16384) || [url, sent.options]]);
 
+  // Picking a local model loads it, with the settings a chat will use.
+  const { warmOllama } = await import('/src/providers.js');
+  const asked = [];
+  let resident = [];
+  window.fetch = (address, options) => { asked.push([address, options?.body && JSON.parse(options.body)]); return reply(address.endsWith('/api/ps') ? { models: resident } : {}); };
+  let told = 0;
+  const warmed = await warmOllama('http://localhost:11434/v1/', 'm', () => { told += 1; });
+  const load = asked.at(-1);
+  results.push(['picking an Ollama model loads it', (warmed && told === 1 && load[0] === 'http://localhost:11434/api/generate' && load[1].keep_alive === '30m' && load[1].options.num_ctx >= 16384 && !('prompt' in load[1])) || [warmed, asked]]);
+  resident = [{ name: 'm' }];
+  results.push(['a loaded model is left alone', (await warmOllama('', 'm', () => { told += 1; })) === false && told === 1 || told]);
+
+  const { parseCall } = await import('/src/tools.js');
+  const offered = ['web_search', 'calc__add', 'a__list', 'b__list'];
+  const short = parseCall('<tool_call>{"name":"add","arguments":{"a":1}}</tool_call>', offered);
+  results.push(['an MCP tool called by its short name is found', (short.name === 'calc__add' && parseCall('{"name":"add","arguments":{}}', offered)?.name === 'calc__add') || short]);
+  results.push(['a short name two servers share is not guessed', parseCall('<tool_call>{"name":"list","arguments":{}}</tool_call>', offered).name === 'list']);
+
+  const { handedBack } = await import('/src/tools.js');
+  const back = ['You can use web_search to find that.', 'I cannot browse the internet.', 'Try the calc__add tool.', 'Let me use list_files.'];
+  results.push(['a tool handed to the user is noticed', back.every((t) => handedBack(t, offered.concat('list_files'))) || back.map((t) => handedBack(t, offered))]);
+  results.push(['ordinary answers are not', !['Open the file and save it.', 'web_search returned three results.', 'I can help with that.'].some((t) => handedBack(t, offered))]);
+
+  const { toolPrompt } = await import('/src/tools.js');
+  results.push(['models are told to use the command line first', toolPrompt([{ name: 'run_command', args: {}, description: '' }]).includes('Be quick') && !toolPrompt([{ name: 'web_search', args: {}, description: '' }]).includes('Be quick')]);
+
   // Every provider says when a reply ran out of room.
   const ran = async (provider, body) => {
     window.fetch = () => (provider === 'ollama' ? lines(body) : reply(body));

@@ -319,6 +319,29 @@ function region() {
   return { language: language || 'en', country: /^[A-Z]{2}$/.test(country || '') ? country : 'US' };
 }
 
+// Enough is enough: three good pages, or whatever arrived shortly after the
+// first one did. A slow site does not hold up the answer.
+function gather(tasks, enough, grace) {
+  return new Promise((resolve) => {
+    const got = [];
+    let left = tasks.length;
+    let timer;
+    const done = () => {
+      clearTimeout(timer);
+      resolve(got.slice().sort((a, b) => a.rank - b.rank).map((g) => g.value));
+    };
+    if (!left) done();
+    tasks.forEach((task, rank) => task.then((value) => {
+      if (!value) return;
+      got.push({ rank, value });
+      timer ||= setTimeout(done, grace);
+    }, () => {}).finally(() => {
+      left -= 1;
+      if (got.length >= enough || !left) done();
+    }));
+  });
+}
+
 // No search key is needed. Two engines are asked at once, and the best pages
 // are opened so the answer comes from the articles, not only their snippets.
 async function search(fetcher, query) {
@@ -340,11 +363,11 @@ async function search(fetcher, query) {
   const close = all.filter(fits);
   const hits = (close.length ? close : all).slice(0, 7);
   if (!hits.length) throw new Error('The search returned nothing. Try again with other words.');
-  const pages = await Promise.allSettled(hits.slice(0, 5).map(async (hit) => {
-    const html = await get(fetcher, publicUrl(hit.url), 7000);
-    return { hit, text: article(html), date: published(html) };
-  }));
-  const read = pages.filter((p) => p.status === 'fulfilled' && p.value.text.length > 400).slice(0, 3).map((p) => p.value);
+  const read = (await gather(hits.slice(0, 5).map(async (hit) => {
+    const html = await get(fetcher, publicUrl(hit.url), 4500);
+    const text = article(html);
+    return text.length > 400 && { hit, text, date: published(html) };
+  }), 3, 1200)).slice(0, 3);
   const articles = read.map(({ hit, text, date }) => `ARTICLE from ${hit.url}${date ? ` (dated ${date})` : ''}\n${passages(text, words, 1700)}`);
   const list = hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 160)}`);
   return [`Searched on ${new Date().toISOString().slice(0, 10)}. Trust the newest dated source, and say so if sources disagree.`, ...articles, 'RESULTS', ...list].join('\n\n');
@@ -353,8 +376,8 @@ async function search(fetcher, query) {
 async function ask(fetcher, query, language, country) {
   const q = encodeURIComponent(query);
   const engines = await Promise.allSettled([
-    get(fetcher, `https://html.duckduckgo.com/html/?q=${q}&kl=${country.toLowerCase()}-${language}`, 10000).then(duckduckgo),
-    get(fetcher, `https://www.bing.com/search?format=rss&q=${q}&setlang=${language}-${country}&cc=${country}&mkt=${language}-${country}`, 10000).then(bing)
+    get(fetcher, `https://html.duckduckgo.com/html/?q=${q}&kl=${country.toLowerCase()}-${language}`, 7000).then(duckduckgo),
+    get(fetcher, `https://www.bing.com/search?format=rss&q=${q}&setlang=${language}-${country}&cc=${country}&mkt=${language}-${country}`, 7000).then(bing)
   ]);
   const lists = engines.map((e) => (e.status === 'fulfilled' ? e.value.slice(0, 8) : []));
   // Taken in turns, so neither engine's best results are pushed out.
@@ -455,7 +478,7 @@ function connect(name, { command, args = [], env = {} }) {
     .then(() => { send({ method: 'notifications/initialized' }); return request('tools/list', {}); })
     .then((result) => result.tools || []);
   ready.catch(() => {});
-  return { ready, request, alive: () => !dead, close: () => child.kill() };
+  return { ready, request, started: Date.now(), alive: () => !dead, close: () => child.kill() };
 }
 
 // Accepts the usual {"mcpServers": {...}} shape.
@@ -511,20 +534,25 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
 
   async function servers() {
     if (state.mode === 'off' || state.mode === 'read') return [];
-    const found = [];
-    for (const [name, config] of Object.entries(parseServers(state.servers))) {
-      if (!clients.get(name)?.alive()) clients.set(name, connect(name, config));
+    // All at once, so several servers cost no more time than one.
+    const each = Object.entries(parseServers(state.servers)).map(async ([name, config]) => {
+      let client = clients.get(name);
+      // One that keeps failing is not started again for every message.
+      if (!client || (!client.alive() && Date.now() - client.started > 60000)) clients.set(name, client = connect(name, config));
+      // A server still starting (a first npx download, say) joins a later
+      // message. It is waited for only in its first seconds, not every time.
+      let timer;
+      const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), Math.max(0, client.started + 4000 - Date.now())); });
       try {
-        // A server still starting (a first npx download, say) joins a later message.
-        let timer;
-        const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), 4000); });
-        for (const tool of await Promise.race([clients.get(name).ready, late])) found.push({ server: name, tool });
-        clearTimeout(timer);
+        return (await Promise.race([client.ready, late])).map((tool) => ({ server: name, tool }));
       } catch (error) {
         console.warn(error.message);
+        return [];
+      } finally {
+        clearTimeout(timer);
       }
-    }
-    return found;
+    });
+    return (await Promise.all(each)).flat();
   }
 
   async function list() {

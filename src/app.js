@@ -1,6 +1,6 @@
 import * as store from './store.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, MAX_STEPS } from './tools.js';
-import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama } from './providers.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, CALL_IT, MAX_STEPS } from './tools.js';
+import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
 import { initLibrary, openLibrary } from './ollama-library.js';
@@ -128,10 +128,17 @@ function renderModelMenu(slot) {
     + '<button class="menu-item add-more" data-ollama><i class="ph ph-hard-drives"></i><span class="menu-name">Download Ollama models</span></button>';
 }
 
+function warm(id) {
+  if (!id?.startsWith('ollama|')) return;
+  const name = id.slice('ollama|'.length);
+  warmOllama(settings.ollamaUrl, name, () => toast(`Loading ${name} into memory. The first reply takes longer.`));
+}
+
 function setModel(id, slot = 'A') {
   prefs[SLOTS[slot].key] = id;
   persistPrefs();
   renderModelPill();
+  warm(id);
 }
 
 function toggleModelMenu(open, slot = 'A') {
@@ -519,8 +526,10 @@ function historyFor(chat, reply, entry) {
   const lane = reply.lane || 0;
   const hasLane = new Set(before.filter((m) => m.arena && (m.lane || 0) === lane && m.content).map((m) => m.arena));
   const history = before
-    .filter((m) => m.role === 'user' || (m.content && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
-    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? stripThoughts(m.content) + toolMemory(m.tools) : m.content, m.files), images: vision ? m.images : undefined }))
+    // A reply stopped or failed before it said anything still closes its request;
+    // left out, the model takes that request as waiting and goes back to it.
+    .filter((m) => m.role === 'user' || ((m.content || m.stopped || m.error || m.tools?.length) && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
+    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? (stripThoughts(m.content) || '(That request ended without an answer and is over.)') + toolMemory(m.tools) : m.content, m.files), images: vision ? m.images : undefined }))
     .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
   const system = [systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
@@ -567,6 +576,8 @@ async function run(chat, reply, entry, { only, background } = {}) {
       messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
     }
     let continuing = false; // the next part belongs straight after the last
+    let reminded = false;
+    let failures = 0; // tool calls that failed one after another
     for (let step = 0; ; step += 1) {
       const before = !reply.content ? '' : continuing ? reply.content : `${reply.content}\n\n`;
       continuing = false;
@@ -589,6 +600,12 @@ async function run(chat, reply, entry, { only, background } = {}) {
       });
       const call = tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null;
       if (!call) {
+        if (!reminded && !cut && !signal.aborted && tools.length && step < MAX_STEPS && handedBack(raw, tools.map((t) => t.name))) {
+          reminded = true;
+          reply.content = before.trimEnd();
+          messages.push({ role: 'assistant', content: raw }, { role: 'user', content: CALL_IT });
+          continue;
+        }
         // A reply that did not fit is asked to carry on where it stopped.
         if (!cut || signal.aborted || step >= MAX_STEPS) break;
         continuing = true;
@@ -601,6 +618,11 @@ async function run(chat, reply, entry, { only, background } = {}) {
       reply.content = call.before ? before + call.before : before.trimEnd();
       if (step >= MAX_STEPS) {
         reply.error = `Stopped after ${MAX_STEPS} tool steps. Ask it to continue.`;
+        break;
+      }
+      // A model stuck on a failing tool is not allowed to go on forever.
+      if (failures >= 3) {
+        reply.content ||= 'I stopped after three tool calls in a row failed. The steps above show why.';
         break;
       }
       const done = { name: call.name, summary: summarize(call) };
@@ -617,7 +639,9 @@ async function run(chat, reply, entry, { only, background } = {}) {
       persist();
       refreshFull(reply);
       if (signal.aborted) throw new Error('Stopped');
-      messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) });
+      failures = result.ok ? 0 : failures + 1;
+      const enough = failures >= 3 ? '\n\nThree tool calls in a row have failed. Do not call another: tell the user what failed and what they can do.' : '';
+      messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) + enough });
     }
     if (!reply.content && !reply.tools) reply.error = 'The model returned an empty response.';
     else if (entry.provider === 'puter') estimateCost(reply, entry, chat);
@@ -1627,6 +1651,8 @@ initLibrary({
   use: (id) => { closeOverlays(); setModel(id); $('#input').focus(); }
 });
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
+// An Ollama set up from the app needs a moment to start before it can load.
+setTimeout(() => warm(prefs.model), 3000);
 window.omni?.onAsk(({ text, note }) => {
   if (note) return toast(note);
   if (!text) return $('#input').focus();

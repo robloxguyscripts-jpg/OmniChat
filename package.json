@@ -1,7 +1,7 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "OmniChat, a hybrid AI chat client for Windows, macOS and Linux",
   "author": "OmniChat contributors",
   "license": "MIT",
@@ -18,6 +18,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "window-size.js",
       "updater.js",
       "shortcuts.js",
       "agent.js",
@@ -49,7 +50,8 @@
       "icon": "assets/icon.png"
     },
     "portable": {
-      "artifactName": "OmniChat.exe"
+      "artifactName": "OmniChat.exe",
+      "splashImage": "assets/splash.bmp"
     },
     "mac": {
       "target": [

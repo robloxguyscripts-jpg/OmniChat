@@ -31,6 +31,21 @@ export async function loadOllama(address = OLLAMA_URL) {
   }
 }
 
+// Loading a model into memory can take a while, so it starts when the model is
+// picked instead of with the first message.
+export async function warmOllama(address, model, onLoading) {
+  const base = (address || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+  try {
+    const { models = [] } = await (await fetch(`${base}/api/ps`, { signal: AbortSignal.timeout(3000) })).json();
+    if (models.some((m) => m.name === model)) return false;
+    onLoading?.();
+    await fetch(`${base}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: OLLAMA_KEEP, options: { num_ctx: OLLAMA_CONTEXT } }) });
+    return true;
+  } catch {
+    return false; // Ollama is not running; sending a message says so.
+  }
+}
+
 let added = [];
 export const setAddedModels = (list) => { added = list; };
 const HEAVY_DEFAULTS = new Set(['claude-sonnet-5-6', 'google/gemini-4-argon', 'openai/gpt-5.5']);
@@ -261,7 +276,10 @@ function emptyReply(source, reason) {
 
 // Ollama's own API, not its OpenAI one: only this can set the context size. The
 // default is so small that tool results and long chats are silently cut off.
+// The same size when warming and chatting, or Ollama loads the model twice.
 export const OLLAMA_CONTEXT = 16384;
+// How long a model stays loaded after its last use. Ollama's own is 5 minutes.
+const OLLAMA_KEEP = '30m';
 async function streamOllama({ base, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
   const response = await fetch(`${base}/api/chat`, {
     method: 'POST',
@@ -270,6 +288,7 @@ async function streamOllama({ base, model, messages, signal, alive, whole, onTex
     body: JSON.stringify({
       model,
       stream: !whole,
+      keep_alive: OLLAMA_KEEP,
       messages: messages.map(({ role, content, images }) => ({ role, content, ...(images?.length ? { images: images.map((url) => url.replace(/^data:[^,]*,/, '')) } : {}) })),
       options: { num_ctx: OLLAMA_CONTEXT, ...(temperature === undefined ? {} : { temperature }) },
       ...(tools?.length ? { tools: asFunctions(tools) } : {})

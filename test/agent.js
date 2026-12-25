@@ -140,6 +140,17 @@ app.whenReady().then(async () => {
     check('an MCP delete tool asks, marked high risk', !(await call('calc__delete_all', {})).ok && seen.risk.level === 'high');
     answer = true;
 
+    // A server that never answers holds up only its first seconds.
+    fs.writeFileSync(path.join(root, 'mute.js'), 'setTimeout(() => {}, 30000)');
+    await agent.set({ servers: JSON.stringify({ mcpServers: { a: { command: 'node', args: [path.join(root, 'mute.js')] }, b: { command: 'node', args: [path.join(root, 'mute.js')] } } }) });
+    let began = Date.now();
+    await agent.list();
+    check('two silent MCP servers are waited for together', Date.now() - began < 6000 || Date.now() - began);
+    began = Date.now();
+    await agent.list();
+    check('and not waited for again', Date.now() - began < 1000 || Date.now() - began);
+    await agent.set({ servers: JSON.stringify({ mcpServers: { calc: { command: 'node', args: [path.join(root, 'server.js')] } } }) });
+
     // A long file can be read to its end, a part at a time.
     fs.writeFileSync(path.join(home, 'long.txt'), `${'a'.repeat(9000)}THE-END`);
     const first = (await call('read_file', { path: 'long.txt' })).output;

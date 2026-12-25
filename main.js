@@ -14,6 +14,7 @@ const vault = require('./vault');
 const selection = require('./selection');
 const { library } = require('./library');
 const { createLocalModels } = require('./local-models');
+const windowSize = require('./window-size');
 const path = require('node:path');
 
 // The UI is served from loopback rather than file:// so Puter.js sign-in gets a
@@ -248,13 +249,13 @@ function saveLogin() {
 }
 
 function createWindow() {
-  // Small or heavily scaled screens have less room than the usual window size.
-  const room = screen.getPrimaryDisplay().workAreaSize;
+  // Sized to the screen the pointer is on, which may not be the main one.
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const [minWidth, minHeight] = windowSize.minimum(area);
   mainWindow = new BrowserWindow({
-    width: Math.min(1240, room.width),
-    height: Math.min(820, room.height),
-    minWidth: Math.min(880, room.width),
-    minHeight: Math.min(620, room.height),
+    ...windowSize.opening(area),
+    minWidth,
+    minHeight,
     // macOS keeps its own traffic lights; elsewhere the page draws the buttons.
     ...(isMac ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 15 } } : { frame: false }),
     backgroundColor: '#090A0D',
@@ -303,6 +304,22 @@ function createWindow() {
   });
 
   attachContextMenu(mainWindow);
+
+  // A smaller screen or resolution must not leave parts of the window off it.
+  const refit = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized() || mainWindow.isMinimized() || mainWindow.isFullScreen()) return;
+    const now = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+    mainWindow.setMinimumSize(...windowSize.minimum(now));
+    const next = windowSize.inside(mainWindow.getBounds(), now);
+    if (next) mainWindow.setBounds(next);
+  };
+  mainWindow.on('moved', refit);
+  screen.on('display-metrics-changed', refit);
+  screen.on('display-removed', refit);
+  mainWindow.on('closed', () => {
+    screen.removeListener('display-metrics-changed', refit);
+    screen.removeListener('display-removed', refit);
+  });
 
   const sendState = () => contents.send('window:maximized', mainWindow.isMaximized());
   mainWindow.on('maximize', sendState);
@@ -424,11 +441,27 @@ async function appTheme() {
   }
 }
 
+function raiseAsk() {
+  if (!askWindow || askWindow.isDestroyed()) return;
+  askWindow.show();
+  askWindow.moveTop();
+  askWindow.focus();
+}
+
 function askUser(details, owner = 'agent') {
   const asked = stops[owner];
+  // An unanswered question holds up this one, so it is brought back into view.
+  raiseAsk();
   const next = asking.then(() => appTheme()).then((theme) => new Promise((resolve) => {
     if (!mainWindow || asked !== stops[owner]) return resolve(false);
+    // Over the app, not on the main screen while the app is on another.
+    const over = mainWindow.getBounds();
+    const place = { x: Math.round(over.x + (over.width - 640) / 2), y: Math.round(over.y + (over.height - 460) / 2) };
+    // Tied to the app when it is on screen, so it cannot slip behind it. An
+    // owned window of a hidden or minimised one would be hidden with it.
+    const onScreen = mainWindow.isVisible() && !mainWindow.isMinimized();
     const win = new BrowserWindow({
+      ...(onScreen ? { parent: mainWindow, ...place } : {}),
       alwaysOnTop: true, width: 640, height: 460, title: 'OmniChat approval', icon: ICON,
       backgroundColor: '#090A0D', autoHideMenuBar: true, frame: false, minimizable: false, maximizable: false, show: false,
       webPreferences: { preload: path.join(__dirname, 'approve-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -441,7 +474,9 @@ function askUser(details, owner = 'agent') {
       allowed = answer === true;
       win.close();
     });
-    win.once('ready-to-show', () => { win.show(); win.flashFrame(true); });
+    const reveal = () => { if (!win.isDestroyed() && !win.isVisible()) { win.show(); win.flashFrame(true); } };
+    win.once('ready-to-show', reveal);
+    setTimeout(reveal, 2000); // in case the page never reports itself ready
     win.once('closed', () => {
       askWindow = null;
       askOwner = null;
@@ -590,6 +625,8 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     // A copy set up from the app comes back by itself.
     getLocalModels().start({ ownOnly: true }).catch(() => {});
+    // MCP servers start now, so the first message does not wait for them.
+    getAgent().list().catch(() => {});
     // Every start repoints the shortcuts, so they follow updates and a newer
     // copy that was downloaded by hand.
     try {

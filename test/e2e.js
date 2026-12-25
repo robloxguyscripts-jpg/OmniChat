@@ -338,6 +338,43 @@ async function run(win) {
   check('and nothing is written', !fs.existsSync(path.join(T, 'OmniChat Workspace', 'big.txt')));
   approve = false;
 
+  // A model that hands the tool back is told to call it itself.
+  await js(`$('#newChatBtn').click();window.puter.ai.chat=async(m)=>{window.sent=m;const told=m.at(-1).content.startsWith('You named a tool');return (async function*(){yield{text:told?'Looked it up myself.':'You can use web_search to find that.'}})()};`);
+  await send('what is new today?');
+  await wait(2000);
+  check('a model telling you to use a tool is reminded', await js(`const t=$$('.message.assistant').at(-1).innerText;return (t.includes('Looked it up myself.') && !t.includes('You can use web_search')) || t`));
+
+  // A request stopped before any answer is closed, so the model does not go back to it.
+  approve = false;
+  await js(`$('#newChatBtn').click();window.calls=0;window.puter.ai.chat=async(m)=>{window.sent=m;window.calls+=1;const old=m.at(-1).content==='run my old command';return (async function*(){yield{text:old?'<tool_call>{"name":"no_such_tool","arguments":{}}</tool_call>':'Here is a clock.'}})()};`);
+  await send('run my old command');
+  await wait(2500);
+  check('a model retrying a failing tool is stopped', await js(`return window.calls<=4 || window.calls`));
+  await js(`window.puter.ai.chat=async(m)=>{window.sent=m;return (async function*(){yield{text:'Here is a clock.'}})()};`);
+  await send('make a python clock');
+  check('the earlier request is marked finished', await js(`const s=window.sent;const at=s.findIndex(m=>m.content==='run my old command');return (at>=0 && s[at+1].role==='assistant' && s[at+1].content.includes('is finished')) || JSON.stringify(s.slice(1)).slice(0,500)`));
+
+  // The window is sized to its screen.
+  const size = require(path.join(root, 'window-size.js'));
+  const area = (width, height) => ({ x: 0, y: 0, width, height });
+  const is = (got, want) => (got.width === want[0] && got.height === want[1]) || got;
+  check('a big screen opens a bigger window', is(size.opening(area(3840, 2112)), [2880, 1584]));
+  check('a usual screen keeps at least the usual size', is(size.opening(area(1920, 1040)), [1440, 820]));
+  check('a small screen is not overfilled', is(size.opening(area(1024, 728)), [1024, 728]));
+  check('a window too big for its screen is pulled inside', JSON.stringify(size.inside({ x: 900, y: 50, width: 1440, height: 820 }, area(1280, 680))) === '{"width":1280,"height":680,"x":0,"y":0}' || 'wrong');
+  check('one that fits is left alone', size.inside({ x: -50, y: 10, width: 900, height: 640 }, area(1920, 1040)) === null || 'moved');
+  // Narrow and zoomed in, the toolbar's buttons stay clear of each other.
+  const sizeBefore = win.getSize();
+  win.setMinimumSize(300, 300);
+  win.setSize(880, 620);
+  wc.setZoomFactor(1.5);
+  await wait(900);
+  check('the model button and Arena button do not overlap', await js(`const p=$('#modelPill').getBoundingClientRect(),a=$('#arenaBtn').getBoundingClientRect();return (p.right<=a.left+1 && getComputedStyle($('#modelBadge')).display==='none') || [p.right,a.left]`));
+  check('Close sign-in has its own strip', await js(`const b=$('#puterBox > .btn').getBoundingClientRect(), f=$('#puterBox iframe').getBoundingClientRect();return b.bottom<=f.top+1 || [b.bottom,f.top]`));
+  wc.setZoomFactor(1);
+  win.setSize(...sizeBefore);
+  await wait(600);
+
   // Highlighted text from another app lands in the message box.
   main.webContents.send('ask:selection', { text: 'highlighted words', note: '' });
   check('highlighted text fills the box', await js(`await wait(600);return $('#input').value.includes('highlighted words') || $('#input').value`));

@@ -31,7 +31,9 @@ async function inPage() {
   $('#ollamaClose').click();
   const entry = listModels(DEFAULT_SETTINGS).find((m) => m.provider === 'ollama');
   if (!entry) return results;
-  const tools = [{ name: 'web_search', description: 'Search the web', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
+  const tools = [{ name: 'web_search', description: 'Search the web', parameters: { type: 'object', properties: { query: { type: 'string' } } } },
+    // Shaped as MCP servers describe theirs, which a real Ollama has to accept.
+    { name: 'files__edit', description: 'Edit a file', parameters: { type: 'object', properties: { path: { type: 'string', title: 'Path' }, mode: { type: 'string', enum: ['a', 'b'], default: 'a' }, edits: { type: 'array', items: { type: 'object', properties: { from: { type: 'string' } }, required: ['from'], additionalProperties: false } }, limit: { anyOf: [{ type: 'integer' }, { type: 'null' }] }, tags: { type: ['string', 'null'] } } } }];
   for (const [name, list] of [['answers', undefined], ['answers when tools are offered', tools]]) {
     let text = '';
     try {

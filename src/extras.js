@@ -130,7 +130,10 @@ async function renderAgent() {
 }
 
 async function changeAgent(change) {
+  // A change that needs a yes waits on its own window; say so.
+  const waiting = change && setTimeout(() => app.toast('Answer the Allow window to finish this change.'), 700);
   const state = change ? await window.omni.agent.set(change) : await window.omni.agent.pickWorkspace();
+  clearTimeout(waiting);
   if (!state) return;
   if (state.error) return app.toast(`Not saved: ${state.error}`);
   showAgentMode(state);
