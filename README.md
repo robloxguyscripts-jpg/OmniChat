@@ -31,34 +31,52 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 
 ## Features
 
-**Models**
-- Zero-setup Claude, Gemini, GPT and Gemma models through Puter.js (User-Pays)
-- **Add more models**: search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
-- Bring your own keys: Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint
+### Models
+- **Free, no API key:** Claude Sonnet 5.6 and Haiku 5.5, Gemini 3.8 Flash and 4 Argon, GPT-5.5 and Gemma 4 through Puter.js (User-Pays)
+- **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
+- **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
+- **Command palette** (`Ctrl+K`): switch models and run any action from the keyboard
+- **Retry with** another model on any reply; a failed reply offers a cheaper one
 
-**Workspace**
-- **Arena compare**: one prompt, two models, side by side
-- **Live Canvas**: preview and edit HTML, CSS, JavaScript and Markdown, with desktop and mobile viewports
-- Markdown with syntax highlighting, copy buttons and inline HTML preview
-- **Folder chat**: share a project folder with a chat (build folders and likely secret files are skipped)
-- Attach images, PDF, Word and text/code files by paperclip, drag-and-drop or `Ctrl+V`
-- Voice input with live audio bars, plus a character and token estimate
+### Arena
+- **Compare** two models side by side on one prompt
+- **Vote** for the better answer and build your own model ranking
 
-- **Prompt library**: type `/` to insert a saved prompt
-- **Arena voting** with your own model ranking
+### Live Canvas
+- Preview and edit HTML, CSS, JavaScript, SVG and Markdown beside the chat
+- Desktop and mobile viewports, reload, copy and a resizable panel
+- Run HTML straight inside a code block with **Preview**
 
-**Control**
-- Retry any reply with another model; a failed reply offers a cheaper one
+### Files, folders and voice
+- Attach up to 6 files per message by paperclip, drag-and-drop or `Ctrl+V`
+- **Images** (PNG, JPG, WebP) on models that can read them
+- **PDF and Word** (.docx), plus text and code files
+- **Folder chat:** share a project folder with a chat (build folders and likely secret files are skipped)
+- **Voice input** with live audio bars
+- Character and token estimate as you type
 
-**App**
-- `Ctrl+Shift+Space` opens OmniChat from anywhere (on macOS, use `Cmd` wherever this page says `Ctrl`); optional keep-in-tray on Windows and macOS
-- Backup and restore of chats and preferences
-- **Update** button at the top: on Windows downloads the new release, checks its SHA-256 and restarts into it; elsewhere opens the releases page
+### Chats
+- Streaming replies you can stop, with Markdown, syntax highlighting and copy buttons
+- Edit and resend, regenerate, or branch a chat from any message
+- Search inside messages and jump to the match
+- Pin, rename, delete and export chats to Markdown
 
-**Chats**
-- Search inside messages with jump to the match, pin, rename, branch, regenerate, edit and resend, export to Markdown
-- Personas: Default, Concise, Senior Coder, Creative, Custom
-- Accent colors, font size, animation speed, reduced motion, temperature
+### Prompts and personas
+- **Prompt library:** type `/` to insert a saved prompt
+- **Personas:** Default, Concise, Senior Coder, Creative, or write your own
+- Optional temperature setting
+
+### Appearance
+- Five accent colors: Monochrome Silver, Electric Cobalt, Emerald Mint, Amber Gold and Crimson
+- Chat font size, animation speed and reduced motion
+- Collapsible sidebar
+
+### Desktop app
+- Windows, macOS (Apple silicon) and Linux
+- `Ctrl+Shift+Space` opens OmniChat from anywhere (on macOS, use `Cmd` wherever this page says `Ctrl`)
+- Keep running in the tray (Windows and macOS), or pin the window on top
+- **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
+- **One-click updates:** on Windows the **Update** button downloads the new release, checks its SHA-256 and restarts into it; elsewhere it opens the releases page
 
 ## Quick start
 
@@ -121,6 +139,7 @@ Open **Settings and API keys**, choose a provider tab, paste the key, list the m
 | `Ctrl+N` | New chat |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+\` | Toggle Live Canvas |
+| `Ctrl+V` | Paste a screenshot or file as an attachment |
 | `Enter` / `Shift+Enter` | Send / new line |
 | `Esc` | Close panels or stop the reply |
 
@@ -150,8 +169,9 @@ OmniChat/
     documents.js     PDF, Word and folder reading
     voice.js         recording and transcription
     styles.css
+  test/              app and launch tests run by GitHub Actions
   assets/icon.png
-  docs/screenshot.png
+  docs/              screenshot and showcase
 ```
 
 ## Privacy and limitations
