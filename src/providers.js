@@ -134,7 +134,7 @@ async function check(response) {
     const parsed = JSON.parse(body);
     detail = describeError(Array.isArray(parsed) ? parsed[0] : parsed);
   } catch { /* not JSON: keep the raw text */ }
-  throw new Error(`HTTP ${response.status}: ${detail || response.statusText}`);
+  throw Object.assign(new Error(`HTTP ${response.status}: ${detail || response.statusText}`), { status: response.status });
 }
 
 async function readJSON(response, onData) {
@@ -256,6 +256,31 @@ async function attempt(entry, settings, request) {
   }
 }
 
+// Asks the provider which chat models this key can use, which also tests the key.
+export async function listProviderModels(provider, settings) {
+  const signal = AbortSignal.timeout(20000);
+  const key = (settings[`${provider}Key`] || '').trim();
+  if (provider === 'gemini') {
+    const response = await fetch(`${GEMINI_BASE}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key }, signal });
+    await check(response);
+    return (await response.json()).models
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''))
+      .filter((name) => !/tts|image|audio|live|embedding|robotics/.test(name))
+      .sort((a, b) => b.startsWith('gemini') - a.startsWith('gemini') || b.localeCompare(a, undefined, { numeric: true }));
+  }
+  const base = (provider === 'custom' ? settings.customBase.trim() : PROVIDERS[provider].base).replace(/\/+$/, '');
+  const headers = key ? { Authorization: `Bearer ${key}` } : {};
+  // OpenRouter lists its models to anyone, so the key is checked on its own.
+  if (provider === 'openrouter') await check(await fetch(`${base}/key`, { headers, signal }));
+  const response = await fetch(`${base}/models`, { headers, signal });
+  await check(response);
+  return (await response.json()).data.map((m) => m.id).filter((id) => !/whisper|tts|embed|guard/i.test(id)).sort();
+}
+
+const BUSY = new Set([429, 500, 502, 503, 529]);
+const pause = (ms, signal) => abortable(new Promise((resolve) => setTimeout(resolve, ms)), signal);
+
 export async function streamChat({ entry, settings, messages, signal, onText, temperature }) {
   let received = false;
   // Puter may be waiting on its sign-in window, which must not be timed out.
@@ -263,7 +288,9 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
 
   // A stream that never says anything is asked again for the reply in one piece,
   // which gets through proxies and antivirus tools that hold streams back.
-  for (const whole of [false, true]) {
+  let whole = false;
+  let retried = false;
+  for (;;) {
     const limits = timeouts();
     const dog = watchdog(signal, timed ? (whole ? limits.whole : entry.provider === 'custom' ? limits.local : limits.first) : 0);
     try {
@@ -273,9 +300,18 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
       });
       return;
     } catch (error) {
-      if (!dog.stalled() || signal.aborted) throw error;
+      if (signal.aborted) throw error;
+      // An overloaded provider often answers a moment later.
+      if (!dog.stalled() && !received && BUSY.has(error.status)) {
+        if (retried) throw new Error(`${error.message} ${entry.source} is busy or out of quota: try again shortly or pick a lighter model.`);
+        retried = true;
+        await pause(limits.retry ?? 2000, signal);
+        continue;
+      }
+      if (!dog.stalled()) throw error;
       if (received) throw new Error('The reply stopped partway: the model went silent. Try Regenerate.');
       if (whole) throw new Error(`No reply from ${entry.source}. Check your connection, key and model ID, or any VPN or antivirus that filters web traffic.`);
+      whole = true;
     } finally {
       dog.done();
     }

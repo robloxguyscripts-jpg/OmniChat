@@ -597,3 +597,15 @@ body[data-platform="darwin"] :is(#minBtn, #maxBtn, #closeBtn) { display: none; }
 .brand-mark, .send-btn, .dock, .model-pill { transition: rotate calc(0.6s * var(--t)) var(--spring), background-color calc(0.3s * var(--t)), box-shadow calc(0.3s * var(--t)), border-color calc(0.3s * var(--t)), color calc(0.3s * var(--t)), opacity calc(0.2s * var(--t)), translate calc(0.25s * var(--t)) var(--spring); }
 .brand:hover .brand-mark { rotate: 180deg; }
 .model-pill:hover { translate: 0 -1px; }
+
+/* API key check and model picker */
+.key-check { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.key-check .btn { display: inline-flex; align-items: center; gap: 6px; }
+.key-check span { font-size: 11.5px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.model-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 116px; overflow-y: auto; }
+.model-chips[hidden] { display: none; }
+.model-chips button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); font: 11px var(--mono); color: var(--muted); }
+.model-chips button.active { border-color: var(--accent); color: var(--text); }
+.model-chips button.active > i { color: var(--accent); }
+.waiting { display: block; min-height: 16px; font-size: 11.5px; color: var(--faint); }
+#settingsForm { height: 560px; }

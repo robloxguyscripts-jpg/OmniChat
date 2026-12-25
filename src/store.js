@@ -28,7 +28,7 @@ function write(key, value) {
 
 export const DEFAULT_SETTINGS = {
   geminiKey: '',
-  geminiModels: 'gemini-3.8-flash',
+  geminiModels: 'gemini-3.5-flash-lite, gemini-3.8-flash',
   openrouterKey: '',
   openrouterModels: 'openrouter/auto',
   groqKey: '',

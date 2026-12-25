@@ -163,22 +163,30 @@
           <legend>Google Gemini</legend>
           <label>API key<input type="password" name="geminiKey"></label>
           <label>Model IDs, comma separated<input type="text" name="geminiModels" spellcheck="false"></label>
+          <div class="key-check" data-provider="gemini"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
+          <div class="model-chips" data-chips="gemini" hidden></div>
         </fieldset>
         <fieldset data-tab="openrouter" hidden>
           <legend>OpenRouter</legend>
           <label>API key<input type="password" name="openrouterKey"></label>
           <label>Model IDs, comma separated<input type="text" name="openrouterModels" spellcheck="false"></label>
+          <div class="key-check" data-provider="openrouter"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
+          <div class="model-chips" data-chips="openrouter" hidden></div>
         </fieldset>
         <fieldset data-tab="groq" hidden>
           <legend>Groq</legend>
           <label>API key<input type="password" name="groqKey"></label>
           <label>Model IDs, comma separated<input type="text" name="groqModels" spellcheck="false"></label>
+          <div class="key-check" data-provider="groq"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
+          <div class="model-chips" data-chips="groq" hidden></div>
         </fieldset>
         <fieldset data-tab="custom" hidden>
           <legend>Custom OpenAI-compatible endpoint</legend>
           <label>Base URL<input type="text" name="customBase" placeholder="http://localhost:11434/v1" spellcheck="false"></label>
           <label>API key, if the server needs one<input type="password" name="customKey"></label>
           <label>Model IDs, comma separated<input type="text" name="customModels" spellcheck="false"></label>
+          <div class="key-check" data-provider="custom"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
+          <div class="model-chips" data-chips="custom" hidden></div>
         </fieldset>
       </div>
       <div class="modal-foot">

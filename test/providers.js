@@ -7,10 +7,11 @@ app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-provider
 BrowserWindow.prototype.show = function () {};
 
 async function inPage() {
-  const { streamChat } = await import('/src/providers.js');
-  window.OMNI_TIMEOUTS = { first: 400, local: 400, idle: 400, whole: 600 };
+  const { streamChat, listProviderModels } = await import('/src/providers.js');
+  window.OMNI_TIMEOUTS = { first: 400, local: 400, idle: 400, whole: 600, retry: 50 };
   const settings = { geminiKey: 'k', openrouterKey: 'k', groqKey: 'k', customKey: '', customBase: 'http://localhost:1/v1' };
   let mode = 'ok';
+  let calls = 0;
 
   const delta = (gemini, text, finish) => gemini
     ? { candidates: [{ content: { parts: text ? [{ text }] : [] }, finishReason: finish }] }
@@ -29,6 +30,8 @@ async function inPage() {
     const json = (body) => Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
     const sse = (body) => Promise.resolve(new Response(`data: ${JSON.stringify(body)}\r\n\r\n`, { headers: { 'content-type': 'text/event-stream' } }));
     if (mode === 'dead') return never(options.signal);
+    calls += 1;
+    if (mode === 'busy' || (mode === 'once' && calls === 1)) return Promise.resolve(new Response('{"error":{"message":"high demand"}}', { status: 503 }));
     if (mode === 'blocked') return (whole ? json : sse)(delta(gemini, '', 'SAFETY'));
     if (mode === 'cut') return Promise.resolve(silent(options.signal, `data: ${JSON.stringify(delta(gemini, 'half'))}\n\n`));
     if (whole) return json(delta(gemini, 'whole', 'STOP'));
@@ -51,9 +54,10 @@ async function inPage() {
 
   const results = [];
   for (const provider of ['puter', 'gemini', 'openrouter', 'groq', 'custom']) {
-    for (const [name, expected] of [['ok', /^streamed$/], ['silent', /^whole$/], ['dead', /^ERROR No reply from/], ['cut', /^half ERROR The reply stopped/], ['blocked', /returned no text \(SAFETY\)/]]) {
-      if (name === 'blocked' && provider === 'puter') continue;
+    for (const [name, expected] of [['ok', /^streamed$/], ['silent', /^whole$/], ['dead', /^ERROR No reply from/], ['cut', /^half ERROR The reply stopped/], ['blocked', /returned no text \(SAFETY\)/], ['once', /^streamed$/], ['busy', /^ERROR HTTP 503: high demand .* busy/]]) {
+      if (['blocked', 'once', 'busy'].includes(name) && provider === 'puter') continue;
       mode = name;
+      calls = 0;
       let text = '';
       try {
         await streamChat({ entry: { provider, model: 'm', source: provider }, settings, messages: [{ role: 'user', content: 'hi' }], signal: new AbortController().signal, onText: (t) => { text += t; } });
@@ -63,6 +67,18 @@ async function inPage() {
       results.push([`${provider} ${name}`, expected.test(text) || text]);
     }
   }
+
+  window.fetch = (url) => Promise.resolve(new Response(JSON.stringify(url.includes('generativelanguage')
+    ? { models: [{ name: 'models/chat-a', supportedGenerationMethods: ['generateContent'] }, { name: 'models/voice-tts', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] }
+    : { data: [{ id: 'chat-a' }, { id: 'whisper-1' }] })));
+  for (const provider of ['gemini', 'openrouter', 'groq', 'custom']) {
+    const list = await listProviderModels(provider, settings);
+    results.push([`${provider} model list`, list.join() === 'chat-a' || list.join()]);
+  }
+  window.fetch = () => Promise.resolve(new Response('{"error":{"message":"API key not valid"}}', { status: 400 }));
+  const refused = await listProviderModels('gemini', settings).then(() => 'no error', (e) => e.message);
+  results.push(['bad key is reported', refused.includes('API key not valid') || refused]);
+  window.fetch = (url, options) => never(options.signal);
 
   mode = 'dead';
   const stop = new AbortController();

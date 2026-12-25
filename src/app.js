@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { listModels, setAddedModels, streamChat, describeError } from './providers.js';
+import { listModels, setAddedModels, streamChat, describeError, listProviderModels } from './providers.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
@@ -325,7 +325,7 @@ function messageMarkup(message) {
   const streaming = streams.has(message.id);
   let body;
   if (streaming && !message.content) {
-    body = '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span><span></span><span></span></div>';
+    body = '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span><span></span><span></span></div><small class="waiting" role="status"></small>';
   } else {
     const text = streaming ? message.content.slice(0, streams.get(message.id).shown) : message.content;
     body = `<div class="reply"><div class="markdown">${renderMarkdown(text)}</div></div>`;
@@ -495,6 +495,15 @@ async function run(chat, reply, entry) {
   updateSendButton();
   updateStatus();
 
+  // Say what is taking so long while nothing has arrived.
+  const started = Date.now();
+  const waiting = setInterval(() => {
+    const note = $(`.message[data-id="${reply.id}"] .waiting`);
+    const seconds = Math.round((Date.now() - started) / 1000);
+    if (!note || seconds < 5) return;
+    note.textContent = `Waiting for ${entry.source}… ${seconds}s${seconds < 20 ? '' : '. It is slow right now: press Stop to try a lighter model.'}`;
+  }, 1000);
+
   // Reveal buffered text a little each frame so bursts arrive smoothly.
   let frame = 0;
   const reveal = () => {
@@ -530,6 +539,7 @@ async function run(chat, reply, entry) {
       console.warn('Generation failed:', reply.error);
     }
   } finally {
+    clearInterval(waiting);
     cancelAnimationFrame(frame);
     streams.delete(reply.id);
     persist();
@@ -953,12 +963,61 @@ function showKeyTab(tab) {
   document.querySelectorAll('#settingsForm fieldset').forEach((el) => { el.hidden = el.dataset.tab !== tab; });
 }
 
+const chosenModels = (form, provider) => form.elements[`${provider}Models`].value.split(',').map((name) => name.trim()).filter(Boolean);
+
+function renderChips(box, models) {
+  const chosen = new Set(chosenModels($('#settingsForm'), box.dataset.chips));
+  box.innerHTML = models.map((id) => `<button type="button" class="${chosen.has(id) ? 'active' : ''}" aria-pressed="${chosen.has(id)}" data-chip="${escapeHtml(id)}"><i class="${chosen.has(id) ? 'ph-fill ph-check-circle' : 'ph ph-circle'}"></i>${escapeHtml(id)}</button>`).join('');
+  box.hidden = !models.length;
+}
+
+async function checkKey(row) {
+  const { provider } = row.dataset;
+  const form = $('#settingsForm');
+  const status = row.querySelector('span');
+  const box = $(`[data-chips="${provider}"]`);
+  const button = row.querySelector('button');
+  const values = {};
+  for (const name of Object.keys(store.DEFAULT_SETTINGS)) values[name] = form.elements[name].value.trim();
+  if (provider === 'custom' ? !values.customBase : !values[`${provider}Key`]) {
+    status.textContent = provider === 'custom' ? 'Enter the base URL first.' : 'Enter a key first.';
+    return;
+  }
+  button.disabled = true;
+  status.textContent = 'Checking…';
+  try {
+    const models = await listProviderModels(provider, values);
+    status.textContent = `Connected. Click to pick from ${models.length} models.`;
+    const chosen = new Set(chosenModels(form, provider));
+    box.models = [...models.filter((id) => chosen.has(id)), ...models.filter((id) => !chosen.has(id))];
+    renderChips(box, box.models);
+  } catch (error) {
+    status.textContent = describeError(error);
+    box.hidden = true;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function toggleChip(chip) {
+  const box = chip.closest('[data-chips]');
+  const form = $('#settingsForm');
+  const names = new Set(chosenModels(form, box.dataset.chips));
+  if (!names.delete(chip.dataset.chip)) names.add(chip.dataset.chip);
+  form.elements[`${box.dataset.chips}Models`].value = [...names].join(', ');
+  const scroll = box.scrollTop;
+  renderChips(box, box.models);
+  box.scrollTop = scroll;
+}
+
 function openSettings() {
   closeOverlays();
   const form = $('#settingsForm');
   for (const [name, value] of Object.entries(settings)) {
     if (form.elements[name]) form.elements[name].value = value;
   }
+  document.querySelectorAll('[data-chips]').forEach((box) => { box.hidden = true; });
+  document.querySelectorAll('.key-check span').forEach((el) => { el.textContent = ''; });
   $('#signOutBtn').hidden = !window.puter?.auth?.isSignedIn?.();
   $('#settingsOverlay').classList.add('open');
   showKeyTab('gemini');
@@ -974,11 +1033,17 @@ function saveSettings(event) {
     return toast('The base URL must start with http:// or https://');
   }
   if (next.customBase && !next.customModels) return toast('Add at least one model ID for the custom endpoint.');
+  const added = ['gemini', 'openrouter', 'groq', 'custom'].find((p) => {
+    const field = p === 'custom' ? 'customBase' : `${p}Key`;
+    return next[field] && next[field] !== settings[field];
+  });
   settings = next;
   if (!store.saveSettings(settings)) return toast('Settings could not be saved: local storage is full.');
   closeOverlays();
-  renderModelPill();
-  toast('Settings saved');
+  const first = added && listModels(settings).find((m) => m.provider === added);
+  if (first) setModel(first.id);
+  else renderModelPill();
+  toast(first ? `Saved. Now using ${first.model}` : 'Settings saved');
 }
 
 /* ---------- model catalog ---------- */
@@ -1306,6 +1371,12 @@ for (const id of ['#paletteOverlay', '#catalogOverlay', '#settingsOverlay']) {
   });
 }
 $('#settingsForm').addEventListener('submit', saveSettings);
+$('#settingsForm').addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-chip]');
+  if (chip) toggleChip(chip);
+  const check = event.target.closest('.key-check button');
+  if (check) checkKey(check.parentElement);
+});
 $('#settingsClose').addEventListener('click', closeOverlays);
 $('#settingsCancel').addEventListener('click', closeOverlays);
 $('#signOutBtn').addEventListener('click', () => {
