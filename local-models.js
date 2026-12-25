@@ -4,12 +4,17 @@
 // downloaded into the app's data folder and run hidden while the app is open.
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const HOST = '127.0.0.1:11434';
 const WIN = process.platform === 'win32';
 
-function createLocalModels({ dir, download, system = true }) {
+// Ollama's Linux download is packed with zstd, which not every system has.
+// OMNI_NO_ZSTD stands in for such a system in the tests.
+const lacksZstd = () => process.env.OMNI_NO_ZSTD === '1'
+  || (process.platform === 'linux' && spawnSync('zstd', ['--version'], { stdio: 'ignore' }).status !== 0);
+
+function createLocalModels({ dir, download, system = true, missingZstd = lacksZstd }) {
   let child = null;
   let setting = null; // the AbortController of a setup in progress
 
@@ -49,6 +54,8 @@ function createLocalModels({ dir, download, system = true }) {
 
   async function setup(progress) {
     if (setting) throw new Error('The setup is already running.');
+    // Said before the download, not after 1.7 GB of it.
+    if (!own() && !await running() && missingZstd()) throw Object.assign(new Error('zstd is not installed.'), { missing: 'zstd' });
     setting = new AbortController();
     try {
       if (!own()) await download(progress, setting.signal);

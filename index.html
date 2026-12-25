@@ -240,6 +240,25 @@
     </div>
   </div>
 
+  <div class="overlay" id="zstdOverlay">
+    <div class="modal zstd" role="alertdialog" aria-label="zstd is needed">
+      <div class="modal-head">
+        <div><h2><i class="ph-fill ph-warning"></i>One thing is missing: zstd</h2><p>Ollama's download is packed with it. Nothing has been downloaded yet.</p></div>
+        <button type="button" class="icon-btn" id="zstdClose" title="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="tool-note">Open a terminal, run the line for your system, then press Try again.</p>
+        <button type="button" class="command" data-command="sudo apt install zstd"><span>Ubuntu, Debian, Mint</span><code>sudo apt install zstd</code><i class="ph ph-copy"></i></button>
+        <button type="button" class="command" data-command="sudo dnf install zstd"><span>Fedora</span><code>sudo dnf install zstd</code><i class="ph ph-copy"></i></button>
+        <button type="button" class="command" data-command="sudo pacman -S zstd"><span>Arch</span><code>sudo pacman -S zstd</code><i class="ph ph-copy"></i></button>
+      </div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" id="zstdRetry"><i class="ph ph-arrows-clockwise"></i> Try again</button>
+      </div>
+    </div>
+  </div>
+
   <div class="overlay" id="projectOverlay">
     <form class="modal project" id="projectForm" role="dialog" aria-label="Project" autocomplete="off">
       <div class="modal-head">

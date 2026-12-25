@@ -9,6 +9,7 @@ const path = require('node:path');
 // ROOT tests the copy inside a packaged or installed app.
 const { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, snapshot, restore, doomed } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'agent.js') : '../agent');
 const { parseLibrary, library } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'library.js') : '../library');
+const { createLocalModels } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'local-models.js') : '../local-models');
 const { capture } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'selection.js') : '../selection');
 
 let failed = false;
@@ -105,6 +106,13 @@ app.whenReady().then(async () => {
     const live = await library((url, options) => net.fetch(url, options)).catch((error) => error.message);
     console.log(Array.isArray(live) && live.length > 100 ? `PASS the live Ollama library (${live.length} models)` : `SKIP the live Ollama library: ${String(live).slice(0, 100)}`);
 
+    // Without zstd the setup says so before anything is downloaded.
+    let fetched = 0;
+    const local = createLocalModels({ dir: path.join(root, 'none'), system: false, missingZstd: () => true, download: async () => { fetched += 1; } });
+    const why = await local.setup(() => {}).then(() => 'ran', (error) => error.missing);
+    const busy = await local.status();
+    check('a missing zstd stops the setup before the download', (why === 'zstd' && fetched === 0 && !busy.busy) || busy.running || [why, fetched]);
+
     // Highlighted text: copied, read, and the clipboard put back.
     let board = { text: 'mine' };
     const clipboard = { availableFormats: () => ['text/plain'], readText: () => board.text || '', readHTML: () => '', readRTF: () => '', readImage: () => ({ isEmpty: () => true }), clear: () => { board = {}; }, write: (data) => { board = data; } };
@@ -190,7 +198,33 @@ app.whenReady().then(async () => {
       }
     });
     const result = (await web.call('web_search', { query: 'x' })).output;
-    check('search reads the article and lists each result once', result.startsWith('ARTICLE from https://news.example/story') && result.includes('The important fact') && result.split('https://news.example/story').length === 3 || result.slice(0, 300));
+    check('search reads the article and lists each result once', /^Searched on \d{4}-\d\d-\d\d\./.test(result) && result.includes('\n\nARTICLE from https://news.example/story') && result.includes('The important fact') && result.split('https://news.example/story').length === 3 || result.slice(0, 300));
+    // Accuracy: the engines are told the language and region, off-topic results
+    // are dropped, and the passage that answers is kept with the page's date.
+    const asked2 = [];
+    const filler = '<p>Nothing to see in this long opening paragraph at all, only words.</p>'.repeat(80);
+    const sharp = createAgent({
+      file: path.join(root, 'sharp.json'), home, backups: root, ask: async () => true,
+      fetcher: async (url) => {
+        asked2.push(url);
+        if (url.includes('duckduckgo')) return page('<a class="result__a" href="https://dict.example/won">Won meaning</a><a class="result__snippet">definition</a><a class="result__a" href="https://sport.example/cup">World Cup final score</a><a class="result__snippet">FIFA</a>');
+        if (url.includes('bing.com')) return page('');
+        return page(`<meta property="article:published_time" content="2026-07-19T10:00:00Z"><article><p data-x="a > b">The opening line of this report about football.</p>${filler}<p>The FIFA World Cup final score was 1-0 after extra time.</p></article>`);
+      }
+    });
+    const reply = (await sharp.call('web_search', { query: 'who won the FIFA World Cup final score' })).output;
+    check('search engines are told the language and region', asked2.some((u) => /[?&]kl=\w\w-\w\w/.test(u)) && asked2.some((u) => /mkt=\w\w-\w\w/.test(u)) || asked2);
+    check('off-topic results are dropped', !reply.includes('dict.example') && reply.includes('sport.example/cup') || reply.slice(0, 600));
+    check('the answering passage and the date are kept', reply.includes('final score was 1-0') && reply.includes('(dated 2026-07-19)') && !reply.includes('a > b') || reply.slice(0, 900));
+
+    // Long command output keeps its end; letters outside English survive.
+    fs.writeFileSync(path.join(home, 'long.js'), "for (let i = 1; i <= 3000; i++) console.log('line ' + i); console.log('héllo ✓ THE-END')");
+    const long = (await sharp.call('run_command', { command: 'node long.js' })).output;
+    check('long output keeps its start and end', /line 1\r?\n/.test(long) && long.includes('line 3000') && long.includes('héllo ✓ THE-END') && /left out/.test(long) && long.length < 8600 || long.slice(-300));
+    await sharp.call('write_file', { path: 'parts.txt', content: 'one ' });
+    await sharp.call('write_file', { path: 'parts.txt', content: 'two', append: true });
+    check('a file can be written in parts', fs.readFileSync(path.join(home, 'parts.txt'), 'utf8') === 'one two');
+
     check('menus and footers are left out', !/Menu Menu|Footer junk/.test((await web.call('web_fetch', { url: 'https://news.example/story' })).output));
     check('a refusing site is explained', /refuses automated readers \(HTTP 403\)/.test((await web.call('web_fetch', { url: 'https://blocked.example/a' })).output));
     check('pages are asked for as a browser', agents.every((a) => /Mozilla.*Chrome/.test(a) && !/Electron|OmniChat/.test(a)) || agents[0]);

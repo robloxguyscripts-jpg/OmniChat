@@ -48,7 +48,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
 - **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
 - **Ollama:** if it is running, its models appear in the model menu by themselves. No key, no credit limit, and the chat stays on your computer
-- **Nothing to install:** **Set up** in the model browser downloads Ollama from its publisher (about 1.7 GB on Windows and Linux, 200 MB on macOS), checks its SHA-256 and runs it inside OmniChat. An Ollama you already installed is used instead. AMD graphics cards need the full Ollama install; Linux needs `zstd` to unpack it
+- **Nothing to install:** **Set up** in the model browser downloads Ollama from its publisher (about 1.7 GB on Windows and Linux, 200 MB on macOS), checks its SHA-256 and runs it inside OmniChat. An Ollama you already installed is used instead. AMD graphics cards need the full Ollama install; Linux needs `zstd` to unpack it, and OmniChat shows the install command if it is missing
 - **Download Ollama models in the app:** search every model on ollama.com/library, pick a size and watch it download. Community models can be downloaded by typing their full name
 - **Check key and load models:** test a key before saving and pick models from the provider's own list
 - **No endless spinner:** a waiting counter shows while a model is silent, a busy provider is retried once, and a stalled reply ends in a clear error

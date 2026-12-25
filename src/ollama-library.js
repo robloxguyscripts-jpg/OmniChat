@@ -118,7 +118,8 @@ async function setUp() {
   render();
   const result = await window.omni.ollama.setup();
   setup = '';
-  if (!result?.ok) app.toast(result?.output || 'Setup failed.');
+  if (result?.missing === 'zstd') $('#zstdOverlay').classList.add('open');
+  else if (!result?.ok) app.toast(result?.output || 'Setup failed.');
   await refresh();
 }
 
@@ -135,6 +136,20 @@ export function initLibrary(hooks) {
     if (event.target === event.currentTarget) app.closeOverlays();
   });
   $('#ollamaBrowse').addEventListener('click', openLibrary);
+  const closeZstd = () => $('#zstdOverlay').classList.remove('open');
+  $('#zstdClose').addEventListener('click', closeZstd);
+  $('#zstdOverlay').addEventListener('pointerdown', (event) => {
+    if (event.target === event.currentTarget) closeZstd();
+  });
+  $('#zstdRetry').addEventListener('click', () => {
+    closeZstd();
+    setUp();
+  });
+  $('#zstdOverlay').addEventListener('click', async (event) => {
+    const command = event.target.closest('[data-command]')?.dataset.command;
+    if (!command) return;
+    await navigator.clipboard.writeText(command).then(() => app.toast('Copied. Paste it into a terminal.'), () => app.toast('Could not access the clipboard.'));
+  });
   $('#ollamaList').addEventListener('click', (event) => {
     if (event.target.closest('[data-setup]')) return setUp();
     if (event.target.closest('[data-cancel]')) return window.omni.ollama.cancel();

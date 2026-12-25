@@ -1,7 +1,7 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "OmniChat, a hybrid AI chat client for Windows, macOS and Linux",
   "author": "OmniChat contributors",
   "license": "MIT",

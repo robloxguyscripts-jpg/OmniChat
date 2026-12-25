@@ -19,7 +19,10 @@ function part(text, offset) {
   const more = to < text.length ? ` Call again with "offset": ${to} for the rest.` : ' This is the end.';
   return `${text.slice(from, to)}\n[characters ${from} to ${to} of ${text.length}.${more}]`;
 }
-const clip = (text) => (text.length > LIMIT ? `${text.slice(0, LIMIT)}\n[cut: ${text.length - LIMIT} more characters]` : text);
+// Long output keeps its start and its end: results and errors are at the end.
+const HEAD = 2600;
+const clip = (text) => (text.length <= LIMIT ? text
+  : `${text.slice(0, HEAD)}\n[... ${text.length - LIMIT} characters in the middle left out. To see them, save the output to a file and read it with "offset" ...]\n${text.slice(-(LIMIT - HEAD))}`);
 
 // Formatting or wiping a whole drive is refused in every mode. Deleting files is
 // allowed wherever changes are, and the approval window marks it as high risk.
@@ -212,7 +215,7 @@ const TOOLS = [
   ['web_fetch', 'Read an article or web page as text, to answer about it or summarize it.', { url: 'string', offset: 'number (optional, to continue a long page)' }],
   ['list_files', 'List a folder in the workspace.', { path: 'string (optional)' }],
   ['read_file', 'Read a text file.', { path: 'string', offset: 'number (optional, to continue a long file)' }],
-  ['write_file', 'Create or replace a text file.', { path: 'string', content: 'string' }],
+  ['write_file', 'Create or replace a text file. Write a very long file in several calls, each after the first with append.', { path: 'string', content: 'string', append: 'boolean (optional, add to the end of the file)' }],
   ['run_command', 'Run a shell command in the workspace. Delete files only when the user asks.', { command: 'string' }],
   ['open', 'Open an app by name, a web address, or a workspace file.', { target: 'string' }]
 ];
@@ -222,10 +225,12 @@ const decode = (text) => text
   .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+// A tag may hold ">" inside a quoted value, which must not end it early.
+const TAG = /<[a-z!/?](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
 const plain = (html) => decode(html
-  .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, ' ')
+  .replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ')
   .replace(/<\/(p|div|li|h\d|tr)>|<br\s*\/?>/gi, '\n')
-  .replace(/<[^>]+>/g, ' '))
+  .replace(TAG, ' '))
   .replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 
 // A page must not be able to send the model to this computer or its network.
@@ -285,27 +290,75 @@ function bing(xml) {
   });
 }
 
+// Words that say what a query is about, for judging results and passages.
+const COMMON = new Set('the and for are was were what when where which who whom how why does did with from that this these those about into than then your you can will would should latest current most recent today now won'.split(' '));
+const keywords = (query) => [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}.]+/u).filter((w) => w.length > 2 && !COMMON.has(w)))];
+const matches = (text, words) => { const low = text.toLowerCase(); return words.filter((w) => low.includes(w)).length; };
+
+// The paragraphs that answer the query, in their order, not just the page's top.
+function passages(text, words, room) {
+  if (text.length <= room) return text;
+  const parts = text.split('\n').filter((p) => p.length > 30).map((p, at) => ({ p: p.slice(0, 700), at, score: matches(p, words) + (/\d/.test(p) ? 0.5 : 0) }));
+  if (!parts.length) return text.slice(0, room);
+  const picked = [parts[0]];
+  let used = parts[0].p.length;
+  for (const part of parts.slice(1).sort((a, b) => b.score - a.score || a.at - b.at)) {
+    if (used + part.p.length > room) continue;
+    picked.push(part);
+    used += part.p.length;
+  }
+  return picked.sort((a, b) => a.at - b.at).map((part) => part.p).join('\n');
+}
+
+const published = (html) => (/(?:article:(?:modified|published)_time|"date(?:Modified|Published)"|itemprop="date(?:Modified|Published)")[^>]{0,40}?(20\d\d-\d\d-\d\d)/i.exec(html)
+  || /<time[^>]+datetime="(20\d\d-\d\d-\d\d)/i.exec(html))?.[1];
+
+// Without a language and region the engines guess, and often badly.
+function region() {
+  const [language, country] = Intl.DateTimeFormat().resolvedOptions().locale.split('-');
+  return { language: language || 'en', country: /^[A-Z]{2}$/.test(country || '') ? country : 'US' };
+}
+
 // No search key is needed. Two engines are asked at once, and the best pages
 // are opened so the answer comes from the articles, not only their snippets.
 async function search(fetcher, query) {
-  const q = encodeURIComponent(query);
-  const engines = await Promise.allSettled([
-    get(fetcher, `https://html.duckduckgo.com/html/?q=${q}`, 10000).then(duckduckgo),
-    get(fetcher, `https://www.bing.com/search?format=rss&q=${q}`, 10000).then(bing)
-  ]);
+  if (!query.trim()) throw new Error('web_search needs "query".');
+  const { language, country } = region();
+  const words = keywords(query);
+  // A result sharing next to nothing with the query is noise.
+  const fits = (hit) => matches(`${hit.title} ${hit.snippet} ${hit.url}`, words) >= Math.ceil(words.length / 2);
+  let all = await ask(fetcher, query, language, country);
+  // A question phrased as a sentence can lead an engine astray; its key words rarely do.
+  if (all.filter(fits).length < 3 && words.length > 1) all = [...await ask(fetcher, words.join(' '), language, country).catch(() => []), ...all];
   const seen = new Set();
-  const hits = engines.flatMap((e) => (e.status === 'fulfilled' ? e.value.slice(0, 6) : [])).filter((hit) => {
+  all = all.filter((hit) => {
     const key = hit.url.replace(/^https?:\/\/(www\.)?|\/$/g, '');
-    if (!/^https?:/.test(hit.url) || seen.has(key)) return false;
+    if (seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).slice(0, 8);
-  if (!hits.length) throw new Error('The search returned nothing. Try again shortly.');
-  const pages = await Promise.allSettled(hits.slice(0, 4).map(async (hit) => ({ hit, text: article(await get(fetcher, publicUrl(hit.url), 6000)) })));
-  const read = pages.filter((p) => p.status === 'fulfilled' && p.value.text.length > 400).slice(0, 2).map((p) => p.value);
-  const articles = read.map(({ hit, text }) => `ARTICLE from ${hit.url}\n${text.slice(0, 2200)}`);
-  const list = hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 250)}`);
-  return [...articles, 'RESULTS', ...list].join('\n\n');
+  });
+  const close = all.filter(fits);
+  const hits = (close.length ? close : all).slice(0, 7);
+  if (!hits.length) throw new Error('The search returned nothing. Try again with other words.');
+  const pages = await Promise.allSettled(hits.slice(0, 5).map(async (hit) => {
+    const html = await get(fetcher, publicUrl(hit.url), 7000);
+    return { hit, text: article(html), date: published(html) };
+  }));
+  const read = pages.filter((p) => p.status === 'fulfilled' && p.value.text.length > 400).slice(0, 3).map((p) => p.value);
+  const articles = read.map(({ hit, text, date }) => `ARTICLE from ${hit.url}${date ? ` (dated ${date})` : ''}\n${passages(text, words, 1700)}`);
+  const list = hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 160)}`);
+  return [`Searched on ${new Date().toISOString().slice(0, 10)}. Trust the newest dated source, and say so if sources disagree.`, ...articles, 'RESULTS', ...list].join('\n\n');
+}
+
+async function ask(fetcher, query, language, country) {
+  const q = encodeURIComponent(query);
+  const engines = await Promise.allSettled([
+    get(fetcher, `https://html.duckduckgo.com/html/?q=${q}&kl=${country.toLowerCase()}-${language}`, 10000).then(duckduckgo),
+    get(fetcher, `https://www.bing.com/search?format=rss&q=${q}&setlang=${language}-${country}&cc=${country}&mkt=${language}-${country}`, 10000).then(bing)
+  ]);
+  const lists = engines.map((e) => (e.status === 'fulfilled' ? e.value.slice(0, 8) : []));
+  // Taken in turns, so neither engine's best results are pushed out.
+  return Array.from({ length: 8 }, (_, i) => lists.map((list) => list[i])).flat().filter((hit) => hit && /^https?:/.test(hit.url));
 }
 
 // Commands still running, so that Stop can end them and what they started.
@@ -324,11 +377,21 @@ function exec(command, args, options = {}) {
     const { timeout, group = 'agent', onData, onSpawn, ...rest } = options;
     const child = spawn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...rest });
     running.set(child, group);
-    let output = '';
+    // The start and the latest end of the output are both kept.
+    let head = '';
+    let tail = '';
+    let total = 0;
     const add = (chunk) => {
       const text = String(chunk);
-      if (output.length < LIMIT * 2) output += text;
+      total += text.length;
+      const room = LIMIT - head.length;
+      head += text.slice(0, room);
+      if (text.length > room) tail = (tail + text.slice(room)).slice(-LIMIT);
       onData?.(text);
+    };
+    const collected = () => {
+      const lost = total - head.length - tail.length;
+      return `${head}${lost > 0 ? `\n[... ${lost} characters left out ...]\n` : ''}${tail}`;
     };
     child.stdout?.setEncoding('utf8').on('data', add);
     child.stderr?.setEncoding('utf8').on('data', add);
@@ -337,14 +400,17 @@ function exec(command, args, options = {}) {
     const limit = options.timeout || 60000;
     const timer = setTimeout(() => { end(child); add(`\n[stopped after ${limit / 1000} seconds]`); }, limit);
     child.once('error', (error) => { clearTimeout(timer); running.delete(child); reject(error); });
-    child.once('exit', (code) => setTimeout(() => { clearTimeout(timer); running.delete(child); resolve({ code, output }); }, 100));
+    child.once('exit', (code) => setTimeout(() => { clearTimeout(timer); running.delete(child); resolve({ code, output: collected() }); }, 100));
   });
 }
 
 const stopAll = (group) => running.forEach((owner, child) => { if (!group || owner === group) end(child); });
 
+// PowerShell otherwise cuts columns and lists short with "..." and garbles
+// letters outside English.
+const WIDE = 'try { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $Host.UI.RawUI.BufferSize = New-Object Management.Automation.Host.Size(500, 3000) } catch {}; $FormatEnumerationLimit = -1\n';
 const shellCommand = (command) => (process.platform === 'win32'
-  ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]]
+  ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIDE + command]]
   : ['/bin/sh', ['-c', command]]);
 
 // A minimal MCP client over stdio: one JSON-RPC message per line.
@@ -485,17 +551,18 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       if (fs.statSync(full).size > 2e6) throw new Error('The file is larger than 2 MB.');
       return part(fs.readFileSync(full, 'utf8'), offset);
     },
-    async write_file({ path: at, content }, made) {
+    async write_file({ path: at, content: given, append }, made) {
       changes();
-      if (typeof content !== 'string') throw new Error('write_file needs "content".');
+      if (typeof given !== 'string') throw new Error('write_file needs "content".');
       const { full, inside } = locate(String(at));
       const before = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+      const content = (append === true || append === 'true') && before !== null ? before + given : given;
       await allow(state.mode === 'review' || !inside, { title: before === null ? 'Create a file' : 'Change a file', text: full, before, after: content });
       // A replaced file is kept, so no change loses anything.
       made.undo = snapshot(backups, [full]);
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content);
-      return `Wrote ${content.length} characters to ${full}`;
+      return `Wrote ${given.length} characters to ${full}, which now has ${content.length}.`;
     },
     async run_command({ command }, made) {
       changes();

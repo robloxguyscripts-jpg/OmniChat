@@ -295,7 +295,28 @@ async function run(win) {
   await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/api/tags')?Promise.reject(new TypeError('refused')):real(u,o);$('#modelPill').click();await wait(400);$('#modelMenu [data-ollama]').click();await wait(2500);window.fetch=real;`);
   check('local model setup is offered', await js(`return !!$('#ollamaList [data-setup]') || $('#ollamaList').innerText.slice(0,200)`));
   await shot('local-setup');
+  // On a system without zstd, pressing Set up explains instead of downloading.
+  process.env.OMNI_NO_ZSTD = '1';
+  await js(`const real=window.fetch;window.fetch=(u,o)=>String(u).includes('/api/tags')?Promise.reject(new TypeError('refused')):real(u,o);$('#ollamaList [data-setup]').click();await wait(3000);window.fetch=real;`);
+  check('a missing zstd is explained in a popup', await js(`return ($('#zstdOverlay').classList.contains('open') && $$('#zstdOverlay [data-command]').length===3) || $('#toast').textContent`));
+  await shot('zstd');
+  await js(`$('#zstdClose').click();await wait(300);`);
+  check('and the popup closes', await js(`return !$('#zstdOverlay').classList.contains('open') && $('#ollamaOverlay').classList.contains('open')`));
+  delete process.env.OMNI_NO_ZSTD;
   await js(`$('#ollamaClose').click();`);
+
+  // A reply that hits the length limit is carried on, and a call cut in half is explained.
+  approve = true;
+  await js(`$('#newChatBtn').click();let n=0;window.puter.ai.chat=async(m)=>{window.sent=m;n+=1;return (async function*(){if(n===1){yield{text:'The first half and '};yield{type:'usage',stopReason:'max_tokens'};}else{yield{text:'the second half.'}}})()};`);
+  await send('tell me a long story');
+  await wait(2000);
+  check('a cut reply is carried on', await js(`const t=$$('.message.assistant').at(-1).innerText;return t.includes('The first half and the second half.') || t`));
+  await js(`window.puter.ai.chat=async(m)=>{window.sent=m;const again=m.at(-1).content.startsWith('Result of');return (async function*(){if(again)yield{text:'Understood.'};else{yield{text:'<tool_call>{"name":"write_file","arguments":{"path":"big.txt","content":"aaaa'};yield{type:'usage',stopReason:'max_tokens'};}})()};`);
+  await send('write a huge file');
+  await wait(2500);
+  check('a call cut in half is explained to the model', await js(`const s=window.sent.at(-1).content;return (s.includes('cut off at the length limit') && s.includes('append')) || s.slice(0,200)`));
+  check('and nothing is written', !fs.existsSync(path.join(T, 'OmniChat Workspace', 'big.txt')));
+  approve = false;
 
   // Highlighted text from another app lands in the message box.
   main.webContents.send('ask:selection', { text: 'highlighted words', note: '' });

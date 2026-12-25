@@ -566,10 +566,12 @@ async function run(chat, reply, entry, { only, background } = {}) {
       if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
       messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
     }
+    let continuing = false; // the next part belongs straight after the last
     for (let step = 0; ; step += 1) {
-      const before = reply.content ? `${reply.content}\n\n` : '';
+      const before = !reply.content ? '' : continuing ? reply.content : `${reply.content}\n\n`;
+      continuing = false;
       let raw = '';
-      await streamChat({
+      const { cut } = await streamChat({
         entry,
         settings,
         messages,
@@ -586,7 +588,15 @@ async function run(chat, reply, entry, { only, background } = {}) {
         }
       });
       const call = tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null;
-      if (!call) break;
+      if (!call) {
+        // A reply that did not fit is asked to carry on where it stopped.
+        if (!cut || signal.aborted || step >= MAX_STEPS) break;
+        continuing = true;
+        messages.push({ role: 'assistant', content: raw }, { role: 'user', content: 'Your reply was cut off at the length limit. Continue exactly where it stopped, without repeating anything.' });
+        continue;
+      }
+      // A call with no closing tag ran out of room before it was finished.
+      const unfinished = call.broken && (cut || !/<\/(tool_call|function_call)>/.test(raw));
       // The call itself is shown as a step, not as part of the answer.
       reply.content = call.before ? before + call.before : before.trimEnd();
       if (step >= MAX_STEPS) {
@@ -598,12 +608,12 @@ async function run(chat, reply, entry, { only, background } = {}) {
       refreshFull(reply);
       // Only what was offered may run, whatever the model asks for.
       const result = call.broken || !tools.some((t) => t.name === call.name)
-        ? { ok: false, output: call.broken ? 'The tool call was not valid JSON. Send it again.' : `The tool ${call.name} is not available here. Use only the listed tools.` }
+        ? { ok: false, output: unfinished ? 'Your tool call was cut off at the length limit and did not run. Send a shorter one: write a long file in several write_file calls, using "append": true after the first.' : call.broken ? 'The tool call was not valid JSON. Send it again.' : `The tool ${call.name} is not available here. Use only the listed tools.` }
         : await unlessStopped(window.omni.agent.call(call.name, call.args), signal).catch((error) => {
           Object.assign(done, { ok: false, output: 'Stopped' });
           throw error;
         });
-      Object.assign(done, { ok: result.ok, output: result.output.slice(0, 600), ...(result.undo ? { undo: result.undo } : {}) });
+      Object.assign(done, { ok: result.ok, output: result.output.slice(0, 4000), ...(result.undo ? { undo: result.undo } : {}) });
       persist();
       refreshFull(reply);
       if (signal.aborted) throw new Error('Stopped');
@@ -1001,6 +1011,7 @@ function closeOverlays() {
   $('#toolOverlay').classList.remove('open');
   $('#projectOverlay').classList.remove('open');
   $('#ollamaOverlay').classList.remove('open');
+  $('#zstdOverlay').classList.remove('open');
   retryId = null;
   setDrawer(false);
   closeMenus();

@@ -367,7 +367,7 @@ handleWindowControl('ollama:setup', async () => {
     await getLocalModels().setup((value, unit) => mainWindow?.webContents.send('ollama:progress', `${value}${unit}`));
     return { ok: true };
   } catch (error) {
-    return { ok: false, output: error.name === 'AbortError' ? 'Setup stopped.' : error.message };
+    return { ok: false, missing: error.missing, output: error.name === 'AbortError' ? 'Setup stopped.' : error.message };
   }
 });
 handleWindowControl('ollama:library', async () => {

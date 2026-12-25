@@ -157,7 +157,10 @@ export function failedCall(error) {
   return { name: call.name.replace(/^functions\./, ''), args: parseArgs(call.arguments ?? call.parameters) };
 }
 
-async function streamPuter({ model, messages, signal, alive, whole, onText, onCall, tools, temperature }) {
+// Why a provider stopped when the reply did not fit.
+const LENGTH = /^(length|max_tokens|model_length)$/i;
+
+async function streamPuter({ model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
   if (!window.puter?.ai) {
     throw new Error('Puter.js did not load. Check your internet connection and restart, or choose a model from "My API Keys".');
   }
@@ -184,6 +187,7 @@ async function streamPuter({ model, messages, signal, alive, whole, onText, onCa
         return;
       }
       alive();
+      if (LENGTH.test(value?.stopReason || value?.finish_reason || '')) onCut();
       if (value?.stopReason === 'refusal') refusal = `The model declined this conversation: ${value.stopDetails?.explanation || value.stopDetails?.category || 'no reason given'} Starting a new chat usually helps.`;
       if (value?.type === 'error' || value?.success === false) throw new Error(describeError(value));
       if (value?.type === 'tool_use') { got = true; onCall(value.name, value.input); }
@@ -255,7 +259,51 @@ function emptyReply(source, reason) {
   if (reason && !/^stop$/i.test(reason)) throw new Error(`${source} returned no text (${reason}).`);
 }
 
-async function streamOpenAI({ base, key, model, messages, signal, alive, whole, onText, onCall, tools, temperature }) {
+// Ollama's own API, not its OpenAI one: only this can set the context size. The
+// default is so small that tool results and long chats are silently cut off.
+export const OLLAMA_CONTEXT = 16384;
+async function streamOllama({ base, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
+  const response = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      model,
+      stream: !whole,
+      messages: messages.map(({ role, content, images }) => ({ role, content, ...(images?.length ? { images: images.map((url) => url.replace(/^data:[^,]*,/, '')) } : {}) })),
+      options: { num_ctx: OLLAMA_CONTEXT, ...(temperature === undefined ? {} : { temperature }) },
+      ...(tools?.length ? { tools: asFunctions(tools) } : {})
+    })
+  });
+  await check(response);
+  let reason = '';
+  let got = false;
+  const handle = (line) => {
+    if (!line.trim()) return;
+    const data = JSON.parse(line);
+    if (data.error) throw new Error(describeError(data));
+    if (data.message?.content) { got = true; onText(data.message.content); }
+    const call = data.message?.tool_calls?.[0]?.function;
+    if (call) { got = true; onCall(call.name, call.arguments); }
+    reason = data.done_reason || reason;
+  };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    alive();
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = done ? '' : lines.pop();
+    lines.forEach(handle);
+    if (done) break;
+  }
+  if (LENGTH.test(reason)) onCut();
+  if (!got) emptyReply('The model', reason);
+}
+
+async function streamOpenAI({ base, key, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
   const response = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
@@ -279,11 +327,12 @@ async function streamOpenAI({ base, key, model, messages, signal, alive, whole, 
       call.args += typeof args === 'string' ? args : args ? JSON.stringify(args) : '';
     }
   }, alive);
+  if (LENGTH.test(reason)) onCut();
   if (call.name) onCall(call.name, call.args);
   else if (!got) emptyReply('The model', reason);
 }
 
-async function streamGemini({ key, model, messages, signal, alive, whole, onText, onCall, tools, temperature }) {
+async function streamGemini({ key, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const contents = messages.filter((m) => m.role !== 'system').map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -317,6 +366,7 @@ async function streamGemini({ key, model, messages, signal, alive, whole, onText
       if (part.functionCall) { got = true; onCall(part.functionCall.name, part.functionCall.args); }
     }
   }, alive);
+  if (LENGTH.test(reason)) onCut();
   if (!got) emptyReply('Gemini', reason);
 }
 
@@ -329,7 +379,7 @@ function dispatch(entry, settings, request) {
     case 'custom':
       return streamOpenAI({ ...request, base: settings.customBase.trim(), key: settings.customKey.trim() });
     case 'ollama':
-      return streamOpenAI({ ...request, base: `${(settings.ollamaUrl || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '')}/v1` });
+      return streamOllama({ ...request, base: (settings.ollamaUrl || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '') });
     default:
       return streamOpenAI({ ...request, base: PROVIDERS[entry.provider].base, key: settings[`${entry.provider}Key`].trim() });
   }
@@ -401,6 +451,7 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
     const limits = timeouts();
     const dog = watchdog(signal, timed ? (whole ? limits.whole : ['custom', 'ollama'].includes(entry.provider) ? limits.local : limits.first) : 0);
     let native = null;
+    let cut = false;
     const emit = (text) => {
       received = true;
       raw += text;
@@ -412,11 +463,12 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
       await attempt(entry, settings, {
         model: entry.model, messages, temperature, tools, whole, signal: dog.signal, alive: dog.alive,
         onText: emit,
-        onCall: (name, args) => { native ||= { name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args) }; }
+        onCall: (name, args) => { native ||= { name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args) }; },
+        onCut: () => { cut = true; }
       });
       // A native call is handed on in the written form the app already reads.
       if (native && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}<tool_call>${JSON.stringify(native)}</tool_call>`);
-      return;
+      return { cut };
     } catch (error) {
       if (signal.aborted) throw error;
       // An overloaded provider often answers a moment later.

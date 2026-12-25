@@ -91,7 +91,7 @@ async function inPage() {
   };
   const native = { choices: [{ message: { content: null, tool_calls: [{ function: { name: 'web_search', arguments: '{"query":"x"}' } }] }, finish_reason: 'tool_calls' }] };
   let sent;
-  for (const provider of ['openrouter', 'groq', 'custom', 'ollama']) {
+  for (const provider of ['openrouter', 'groq', 'custom']) {
     window.fetch = (_url, options) => { sent = JSON.parse(options.body); return reply(native); };
     const got = await ask(provider);
     results.push([`${provider} native tool call`, (got === written && sent.tools[0].function.name === 'web_search') || got]);
@@ -107,8 +107,29 @@ async function inPage() {
   results.push(['with no tools it is told to answer in text', plain === 'plain' || plain]);
   window.fetch = (_url, options) => (JSON.parse(options.body).tools ? reply({ error: { message: 'registry.ollama.ai/library/gemma does not support tools' } }, 400)
     : reply({ choices: [{ message: { content: 'plain' }, finish_reason: 'stop' }] }));
+  const lines = (...all) => Promise.resolve(new Response(all.map((l) => JSON.stringify(l)).join('\n') + '\n'));
+  window.fetch = (_url, options) => (JSON.parse(options.body).tools ? reply({ error: 'registry.ollama.ai/library/gemma does not support tools' }, 400)
+    : lines({ message: { content: 'pl' } }, { message: { content: 'ain' }, done: true, done_reason: 'stop' }));
   const without = await ask('ollama');
   results.push(['a model without tools still answers', without === 'plain' || without]);
+  let url;
+  window.fetch = (address, options) => { url = address; sent = JSON.parse(options.body); return lines({ message: { content: '', tool_calls: [{ function: { name: 'web_search', arguments: { query: 'x' } } }] }, done: true }); };
+  const own = await ask('ollama');
+  results.push(['ollama native tool call', (own === written && sent.tools[0].function.name === 'web_search') || own]);
+  results.push(['ollama is given a context big enough for tool results', (url.endsWith('/api/chat') && sent.options.num_ctx >= 16384) || [url, sent.options]]);
+
+  // Every provider says when a reply ran out of room.
+  const ran = async (provider, body) => {
+    window.fetch = () => (provider === 'ollama' ? lines(body) : reply(body));
+    const result = await streamChat({ entry: { provider, model: 'm', source: provider }, settings, messages: [{ role: 'user', content: 'hi' }], signal: new AbortController().signal, onText: () => {} });
+    results.push([`${provider} reports a cut reply`, result.cut === true || result]);
+  };
+  for (const provider of ['openrouter', 'groq', 'custom']) await ran(provider, { choices: [{ message: { content: 'half' }, finish_reason: 'length' }] });
+  await ran('gemini', { candidates: [{ content: { parts: [{ text: 'half' }] }, finishReason: 'MAX_TOKENS' }] });
+  await ran('ollama', { message: { content: 'half' }, done: true, done_reason: 'length' });
+  window.puter.ai.chat = async () => (async function* () { yield { text: 'half' }; yield { type: 'usage', stopReason: 'max_tokens' }; })();
+  const puterCut = await streamChat({ entry: { provider: 'puter', model: 'm' }, settings, messages: [], signal: new AbortController().signal, onText: () => {} });
+  results.push(['puter reports a cut reply', puterCut.cut === true || puterCut]);
   window.puter.ai.chat = async (_messages, options) => (async function* () { yield { type: 'tool_use', name: 'web_search', input: { query: 'x' } }; sent = options; })();
   const fromPuter = await ask('puter');
   results.push(['puter native tool call', (fromPuter === written && sent.tools.length === 1) || fromPuter]);
