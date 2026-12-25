@@ -8,6 +8,7 @@ const updater = require('./updater');
 const shortcuts = require('./shortcuts');
 const { createAgent, stopAll } = require('./agent');
 const { createRunner } = require('./runner');
+const { guard } = require('./webguard');
 const { createHash } = require('node:crypto');
 const vault = require('./vault');
 const path = require('node:path');
@@ -335,8 +336,15 @@ for (const [channel, action] of [['vault:seal', vault.seal], ['vault:open', vaul
 // Questions are asked one at a time, in a window the page cannot reach.
 let asking = Promise.resolve();
 let askWindow = null;
-// Bumped by Stop, so questions still waiting their turn are dropped.
-let stops = 0;
+// Bumped by Stop, so questions still waiting their turn are dropped. Chat tools
+// and Canvas code are stopped separately.
+const stops = { agent: 0, code: 0 };
+let askOwner = null;
+function stop(owner) {
+  stops[owner] += 1;
+  if (askOwner === owner) askWindow?.close();
+  stopAll(owner);
+}
 // Values come from the page, so only plain colours and numbers are accepted.
 async function appTheme() {
   try {
@@ -349,10 +357,10 @@ async function appTheme() {
   }
 }
 
-function askUser(details) {
-  const asked = stops;
+function askUser(details, owner = 'agent') {
+  const asked = stops[owner];
   const next = asking.then(() => appTheme()).then((theme) => new Promise((resolve) => {
-    if (!mainWindow || asked !== stops) return resolve(false);
+    if (!mainWindow || asked !== stops[owner]) return resolve(false);
     const win = new BrowserWindow({
       alwaysOnTop: true, width: 640, height: 460, title: 'OmniChat approval', icon: ICON,
       backgroundColor: '#090A0D', autoHideMenuBar: true, frame: false, minimizable: false, maximizable: false, show: false,
@@ -360,6 +368,7 @@ function askUser(details) {
     });
     let allowed = false;
     askWindow = win;
+    askOwner = owner;
     win.webContents.ipc.handle('approval:details', () => ({ ...details, theme }));
     win.webContents.ipc.on('approval:answer', (_event, answer) => {
       allowed = answer === true;
@@ -368,6 +377,7 @@ function askUser(details) {
     win.once('ready-to-show', () => { win.show(); win.flashFrame(true); });
     win.once('closed', () => {
       askWindow = null;
+      askOwner = null;
       resolve(allowed);
     });
     win.loadFile(path.join(__dirname, 'approve.html'));
@@ -382,7 +392,7 @@ function getAgent() {
     file: path.join(app.getPath('userData'), 'agent.json'),
     home: path.join(app.getPath('documents'), 'OmniChat Workspace'),
     backups: path.join(app.getPath('userData'), 'replaced-files'),
-    fetcher: (url, options) => net.fetch(url, options),
+    fetcher: guard(session.fromPartition('web-tools')),
     ask: askUser,
     openExternal: (url) => shell.openExternal(url),
     openPath: (file) => shell.openPath(file)
@@ -400,15 +410,18 @@ const allowedCode = new Set();
 handleWindowControl('code:run', async (_win, request) => {
   const lang = String(request?.lang);
   const code = String(request?.code);
+  const asked = stops.code;
+  const stopped = { ok: false, output: 'Stopped.' };
   const state = await getRunner().status(lang);
+  if (asked !== stops.code) return stopped;
   if (!state.supported) return { ok: false, output: 'This language cannot be run here.' };
   if (state.missing) return state;
   const key = createHash('sha256').update(`${lang}\n${code}`).digest('hex');
   if ((await getAgent().info()).mode !== 'full' && !allowedCode.has(key)) {
-    if (!await askUser({ title: 'Run this code', text: code.slice(0, 20000), risk: { level: 'medium', reason: 'Runs on your computer, not in a sandbox' } })) return { ok: false, output: 'Not run.' };
+    if (!await askUser({ title: 'Run this code', text: code, risk: { level: 'medium', reason: 'Runs on your computer, not in a sandbox' } }, 'code')) return asked === stops.code ? { ok: false, output: 'Not run.' } : stopped;
     allowedCode.add(key);
   }
-  return getRunner().run(lang, code);
+  return asked === stops.code ? getRunner().run(lang, code) : stopped;
 });
 handleWindowControl('code:download', async (_win, lang) => {
   try {
@@ -418,13 +431,11 @@ handleWindowControl('code:download', async (_win, lang) => {
     return { ok: false, output: error.message };
   }
 });
-handleWindowControl('code:stop', () => stopAll());
+handleWindowControl('code:stop', () => stop('code'));
 
 // Stop: the open question is answered no and running commands are ended.
 handleWindowControl('agent:cancel', () => {
-  stops += 1;
-  askWindow?.close();
-  agent?.cancel();
+  stop('agent');
 });
 handleWindowControl('agent:set', async (_win, change) => {
   try {

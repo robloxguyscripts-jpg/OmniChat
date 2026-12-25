@@ -171,6 +171,33 @@ async function run(win) {
   await js(`$('#canvasClose').click();await wait(400);`);
   approve = false;
 
+  // Long code is shown whole before it runs, and Stop closes the question.
+  const python = async (code) => {
+    await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\n'+${JSON.stringify(code)}+'\\n\`\`\`'}})();`);
+    await send('more python');
+    await wait(1500);
+    await js(`$$('[data-action="run"]').at(-1).click();`);
+  };
+  approve = false;
+  await python(`${'# filler\n'.repeat(2600)}print("LAST-LINE")`);
+  for (let i = 0; i < 20 && !/LAST-LINE/.test(approvals.at(-1)); i += 1) await wait(500);
+  check('long code is shown to its last line', /LAST-LINE/.test(approvals.at(-1)) || approvals.at(-1).slice(-200));
+  await wait(1000);
+
+  approve = null;
+  const question = () => BrowserWindow.getAllWindows().find((w) => w !== main && !w.isDestroyed());
+  await python('print("never")');
+  for (let i = 0; i < 20 && !question(); i += 1) await wait(500);
+  await js(`$('#canvasStage [data-run]').click();await wait(1500);`);
+  check('the Canvas Stop closes the question and nothing runs', !question() && /Stopped/.test(await outcome()) || await outcome());
+
+  await python('print("first")');
+  for (let i = 0; i < 20 && !question(); i += 1) await wait(500);
+  await js(`$$('[data-action="canvas"]').at(-1).click();await wait(1500);`);
+  check('opening other code closes the old question', !question() && await js(`return $('#canvasStage .run-out').textContent === '' && /Run/.test($('#canvasStage [data-run]').textContent)`) === true);
+  await js(`$('#canvasClose').click();await wait(400);`);
+  approve = false;
+
   // Calls written as fenced JSON run too, and plain JSON answers do not.
   await js(`window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Listed.':'Looking.\\n\\n\`\`\`json\\n{"name":"list_files","parameters":{}}\\n\`\`\`';return (async function*(){yield{text:reply}})()};`);
   await send('list them');

@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 // ROOT tests the copy inside a packaged or installed app.
-const { createAgent, wipesDrive, risk, deleteRisk, publicUrl } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'agent.js') : '../agent');
+const { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl } = require(process.env.ROOT ? path.join(path.resolve(process.env.ROOT), 'agent.js') : '../agent');
 
 let failed = false;
 function check(name, value) {
@@ -97,6 +97,26 @@ app.whenReady().then(async () => {
     answer = false;
     check('an MCP delete tool asks, marked high risk', !(await call('calc__delete_all', {})).ok && seen.risk.level === 'high');
     answer = true;
+
+    // A long file can be read to its end, a part at a time.
+    fs.writeFileSync(path.join(home, 'long.txt'), `${'a'.repeat(9000)}THE-END`);
+    const first = (await call('read_file', { path: 'long.txt' })).output;
+    const next = Number(/"offset": (\d+)/.exec(first)?.[1]);
+    check('a long file says where to continue', next > 0 && !first.includes('THE-END') || first.slice(-200));
+    check('the rest can be read', (await call('read_file', { path: 'long.txt', offset: next })).output.includes('THE-END'));
+
+    // Each Stop ends only its own programs.
+    fs.writeFileSync(path.join(home, 'beat.js'), 'setTimeout(() => {}, 6000)');
+    const other = Date.now();
+    const code = exec(process.execPath, [path.join(home, 'beat.js')], { group: 'code', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    setTimeout(() => agent.cancel(), 500);
+    await code;
+    check('stopping the chat leaves Canvas code running', Date.now() - other > 4000 || Date.now() - other);
+    const own = Date.now();
+    const again = exec(process.execPath, [path.join(home, 'beat.js')], { group: 'code', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    setTimeout(() => stopAll('code'), 500);
+    await again;
+    check('the Canvas Stop ends it', Date.now() - own < 4000 || Date.now() - own);
 
     // Stop ends a command that is still running.
     fs.writeFileSync(path.join(home, 'wait.js'), 'setTimeout(() => {}, 40000)');

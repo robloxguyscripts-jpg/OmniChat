@@ -36,6 +36,15 @@ function toDocument(code) {
 
 let language = '';
 let busy = false;
+let job = 0; // moves on when the Canvas does, so late results are dropped
+let getting = null; // the view whose download is running
+
+// Leaving a program stops it and closes its Allow window.
+function leave() {
+  job += 1;
+  if (busy) window.omni?.code?.stop();
+  busy = false;
+}
 
 const button = (icon, label) => `<i class="ph ph-${icon}"></i> ${label}`;
 
@@ -66,10 +75,10 @@ async function runCode() {
   if (busy) return;
   if (!window.omni?.code) return show('Running code needs the desktop app.');
   const view = $('#canvasStage .run');
+  const mine = ++job;
   setBusy(true, /^c/.test(language) ? 'Compiling and running. The first build can take a few minutes.' : 'Running...');
   const result = await window.omni.code.run(language, $('#canvasCode').value).catch((error) => ({ ok: false, output: error.message }));
-  // The Canvas may show something else by now.
-  if (view !== $('#canvasStage .run')) return setBusy(false);
+  if (mine !== job) return;
   const get = view.querySelector('[data-get]');
   get.hidden = !result.missing;
   if (result.missing) get.innerHTML = button('download-simple', `Download ${result.label}`);
@@ -77,11 +86,16 @@ async function runCode() {
 }
 
 async function download() {
-  const get = $('#canvasStage [data-get]');
+  const view = $('#canvasStage .run');
+  const get = view.querySelector('[data-get]');
+  getting = view;
   get.disabled = true;
   show('Downloading...');
   const result = await window.omni.code.download(language);
   get.disabled = false;
+  // Never run whatever else was opened while it downloaded.
+  if (getting === view) getting = null;
+  if (view !== $('#canvasStage .run')) return;
   if (!result.ok) return show(result.output);
   get.hidden = true;
   runCode();
@@ -120,6 +134,7 @@ function showPane(pane) {
 export function openCanvas(code, lang, run = false) {
   language = lang;
   kind = canvasKind(lang) || 'html';
+  leave();
   $('#canvasStage').replaceChildren();
   $('#canvasLang').textContent = lang || 'html';
   $('#canvasCode').value = code;
@@ -173,7 +188,7 @@ export function initCanvas(prefs, savePrefs, copyText) {
     }
   });
   $('#canvasReload').addEventListener('click', () => (kind === 'run' ? runCode() : refresh()));
-  window.omni?.code?.onProgress((text) => show(`Downloading... ${text}`));
+  window.omni?.code?.onProgress((text) => { if (getting && getting === $('#canvasStage .run')) show(`Downloading... ${text}`); });
   $('#canvasCopy').addEventListener('click', (event) => copyText(event.currentTarget, $('#canvasCode').value));
   $('#canvasClose').addEventListener('click', () => setCanvasOpen(false));
 }

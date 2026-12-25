@@ -180,6 +180,7 @@ OmniChat/
   agent.js           model tools, permissions and MCP
   vault.js           API key encryption
   runner.js          runs Python, C, C++ and Java
+  webguard.js        keeps the web tools off the local network
   approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
   src/

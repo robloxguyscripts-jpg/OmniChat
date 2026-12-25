@@ -10,6 +10,14 @@ const { spawn } = require('node:child_process');
 const MODES = ['off', 'read', 'review', 'auto', 'full'];
 const DEFAULT_MODE = 'review';
 const LIMIT = 8000;
+// Long text is given in parts, so nothing past the first part is out of reach.
+function part(text, offset) {
+  const from = Math.min(Math.max(0, Math.floor(Number(offset) || 0)), text.length);
+  const to = Math.min(text.length, from + LIMIT - 200);
+  if (from === 0 && to === text.length) return text;
+  const more = to < text.length ? ` Call again with "offset": ${to} for the rest.` : ' This is the end.';
+  return `${text.slice(from, to)}\n[characters ${from} to ${to} of ${text.length}.${more}]`;
+}
 const clip = (text) => (text.length > LIMIT ? `${text.slice(0, LIMIT)}\n[cut: ${text.length - LIMIT} more characters]` : text);
 
 // Formatting or wiping a whole drive is refused in every mode. Deleting files is
@@ -133,9 +141,9 @@ function risk(command) {
 
 const TOOLS = [
   ['web_search', 'Search the web and read the top articles. Use it for anything that may have changed recently.', { query: 'string' }],
-  ['web_fetch', 'Read an article or web page as text, to answer about it or summarize it.', { url: 'string' }],
+  ['web_fetch', 'Read an article or web page as text, to answer about it or summarize it.', { url: 'string', offset: 'number (optional, to continue a long page)' }],
   ['list_files', 'List a folder in the workspace.', { path: 'string (optional)' }],
-  ['read_file', 'Read a text file.', { path: 'string' }],
+  ['read_file', 'Read a text file.', { path: 'string', offset: 'number (optional, to continue a long file)' }],
   ['write_file', 'Create or replace a text file.', { path: 'string', content: 'string' }],
   ['run_command', 'Run a shell command in the workspace. Delete files only when the user asks.', { command: 'string' }],
   ['open', 'Open an app by name, a web address, or a workspace file.', { target: 'string' }]
@@ -171,7 +179,9 @@ const BROWSER = {
 };
 
 async function get(fetcher, url, ms = 20000) {
-  const response = await fetcher(url, { signal: AbortSignal.timeout(ms), headers: BROWSER });
+  const response = await fetcher(url, { signal: AbortSignal.timeout(ms), headers: BROWSER }).catch((error) => {
+    throw /BLOCKED_BY_CLIENT/.test(error.message) ? new Error('Only public http and https addresses can be read.') : error;
+  });
   if ([401, 402, 403, 429, 451].includes(response.status)) {
     throw new Error(`This site refuses automated readers (HTTP ${response.status}). Use another source from the search results.`);
   }
@@ -231,7 +241,8 @@ async function search(fetcher, query) {
 }
 
 // Commands still running, so that Stop can end them and what they started.
-const running = new Set();
+// Each is remembered with who started it, so one Stop does not end the other's.
+const running = new Map();
 function end(child) {
   if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
   else {
@@ -242,9 +253,9 @@ function end(child) {
 function exec(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     // Its own process group on macOS and Linux, so the whole tree can be ended.
-    const { timeout, ...rest } = options;
+    const { timeout, group = 'agent', ...rest } = options;
     const child = spawn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...rest });
-    running.add(child);
+    running.set(child, group);
     let output = '';
     const add = (chunk) => { if (output.length < LIMIT * 2) output += chunk; };
     child.stdout?.on('data', add);
@@ -256,7 +267,7 @@ function exec(command, args, options = {}) {
   });
 }
 
-const stopAll = () => running.forEach(end);
+const stopAll = (group) => running.forEach((owner, child) => { if (!group || owner === group) end(child); });
 
 const shellCommand = (command) => (process.platform === 'win32'
   ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]]
@@ -388,17 +399,17 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
 
   const run = {
     web_search: ({ query }) => search(fetcher, String(query || '')),
-    web_fetch: async ({ url }) => article(await get(fetcher, publicUrl(url))),
+    web_fetch: async ({ url, offset }) => part(article(await get(fetcher, publicUrl(url))), offset),
     async list_files({ path: at }) {
       const { full, inside } = locate(at || '.');
       await look(inside, { title: 'Look outside the workspace', text: full });
       return fs.readdirSync(full, { withFileTypes: true }).map((e) => `${e.name}${e.isDirectory() ? '/' : ''}`).join('\n') || '(empty)';
     },
-    async read_file({ path: at }) {
+    async read_file({ path: at, offset }) {
       const { full, inside } = locate(String(at));
       await look(inside, { title: 'Read a file outside the workspace', text: full });
       if (fs.statSync(full).size > 2e6) throw new Error('The file is larger than 2 MB.');
-      return fs.readFileSync(full, 'utf8');
+      return part(fs.readFileSync(full, 'utf8'), offset);
     },
     async write_file({ path: at, content }) {
       changes();
@@ -506,7 +517,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     return info();
   }
 
-  const cancel = stopAll;
+  const cancel = () => stopAll('agent');
 
   return { info, set, list, call, close, cancel };
 }

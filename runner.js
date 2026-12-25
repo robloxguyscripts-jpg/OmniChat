@@ -7,7 +7,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exec } = require('./agent');
+const agent = require('./agent');
+
+// Marked as code, so that only the Canvas Stop ends it.
+const exec = (command, args, options) => agent.exec(command, args, { ...options, group: 'code' });
 
 const WIN = process.platform === 'win32';
 const MAC = process.platform === 'darwin';
