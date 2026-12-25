@@ -11,17 +11,32 @@ const ALSO = { htm: 'html', cc: 'run' };
 
 let kind = 'html';
 let asking = null; // the Apply or Decline question on show
+let chosen = null; // the code waiting for "inside or outside"
+
+// Run asks where: in the Canvas, or in a terminal of the computer's own.
+export function chooseRun(code, lang, inside = () => openCanvas(code, lang, true)) {
+  chosen = { code, lang, inside };
+  $('#runOverlay').classList.add('open');
+  requestAnimationFrame(() => $('#runInside').focus());
+}
+
+export function closeRunChoice() {
+  $('#runOverlay').classList.remove('open');
+}
 
 function answerAsk(yes) {
   const answer = asking;
+  const name = $('#canvasName').hidden ? '' : $('#canvasName').value.trim();
   closeAsk();
-  answer?.(yes);
+  answer?.(yes, name);
 }
 
 // Takes the question away without answering it.
 export function closeAsk() {
   asking = null;
   $('#canvasAsk').hidden = true;
+  $('#canvasName').hidden = true;
+  $('#canvasRename').hidden = true;
   $('#canvasCode').readOnly = false;
 }
 let timer = 0;
@@ -83,7 +98,7 @@ function runView() {
     field.value = '';
   });
   view.querySelector('[data-end]').addEventListener('click', () => window.omni.code.endInput());
-  view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : runCode()));
+  view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : chooseRun($('#canvasCode').value, language, runCode)));
   view.querySelector('[data-get]').addEventListener('click', download);
   return view;
 }
@@ -192,6 +207,9 @@ export function openCanvas(code, lang, run = false, ask = null) {
   if (ask) {
     asking = ask.answer;
     $('#canvasAskText').textContent = ask.label;
+    // A file the app names can be renamed before it is saved.
+    $('#canvasRename').hidden = !ask.name;
+    $('#canvasName').value = ask.name || '';
     $('#canvasAsk').hidden = false;
     // What Apply writes is what was proposed, so it cannot be edited meanwhile.
     $('#canvasCode').readOnly = true;
@@ -199,7 +217,29 @@ export function openCanvas(code, lang, run = false, ask = null) {
   if (run && kind === 'run') runCode();
 }
 
-export function initCanvas(prefs, savePrefs, copyText) {
+export function initCanvas(prefs, savePrefs, copyText, toast) {
+  $('#runInside').addEventListener('click', () => {
+    closeRunChoice();
+    chosen?.inside();
+  });
+  $('#runOutside').addEventListener('click', async () => {
+    closeRunChoice();
+    const result = await window.omni?.code?.external(chosen.lang, chosen.code);
+    toast(result?.ok ? 'Running in a terminal outside OmniChat.' : result?.output || 'Running code needs the desktop app.');
+  });
+  $('#runCancel').addEventListener('click', closeRunChoice);
+  $('#runOverlay').addEventListener('pointerdown', (event) => {
+    if (event.target === event.currentTarget) closeRunChoice();
+  });
+  $('#canvasRename').addEventListener('click', () => {
+    const field = $('#canvasName');
+    $('#canvasRename').hidden = true;
+    $('#canvasAskText').textContent = 'Save as';
+    field.hidden = false;
+    field.focus();
+    field.setSelectionRange(0, field.value.lastIndexOf('.') > 0 ? field.value.lastIndexOf('.') : field.value.length);
+  });
+  $('#canvasName').addEventListener('keydown', (event) => { if (event.key === 'Enter') answerAsk(true); });
   const panel = $('#canvas');
   const setWidth = (width) => {
     prefs.canvasWidth = Math.round(Math.max(340, width));

@@ -46,7 +46,7 @@ export function toolPrompt(tools) {
   const lines = tools.map((t) => `- ${t.name} ${JSON.stringify(t.args)}: ${t.description}`);
   // Each step is another round trip to the model, so fewer steps is faster.
   const quick = tools.some((t) => t.name === 'run_command')
-    ? '\n- Be quick: use run_command for almost everything, and gather all you need in one command, not many small steps. Use it instead of list_files and read_file, but never for the web. To show or run a program the user asked for, put it in a code block instead: the app runs it.\n- Anything from the web goes through web_search, or web_fetch for a link you have. Never fetch it with run_command (no curl, wget or Invoke-WebRequest to read pages). One good search is usually enough.'
+    ? '\n- Be quick: use run_command for almost everything, and gather all you need in one command, not many small steps. Use it instead of list_files and read_file, but never for the web. To show or run a program the user asked for, put it in a code block instead: the app runs it. To run a program file that already exists, use open on it: the app runs it inside itself.\n- Anything from the web goes through web_search, or web_fetch for a link you have. Never fetch it with run_command (no curl, wget or Invoke-WebRequest to read pages). One good search is usually enough.'
     : '';
   return `You can use tools on the user's computer. Today is ${new Date().toDateString()}. The system is ${{ win32: 'Windows (commands run in PowerShell)', darwin: 'macOS', linux: 'Linux' }[window.omni?.platform] || 'unknown'}.
 To use a tool, end your reply with exactly one call in this form, then stop and wait for the result:
@@ -135,6 +135,16 @@ const DO_IT = /\b(run|open|make|create|delete|remove|move|rename|copy|install|li
 const HOW_TO = /^\s*(how|what|why|explain|teach|is|does|should)\b|\b(how (do|to|can|would)|command (to|for)|give me the command)\b/i;
 const OFFLINE = /\b(I (can ?not|can't|am unable to|am not able to|don't have|do not have)\b[^.\n]{0,60}\b(browse|search|access|look up|real.?time|internet|the web)|(real.?time|up.to.date) (information|data|access))/i;
 
+// A small local model uses whatever it is offered, even to answer "hi" with a
+// web search. So it is offered only what the message calls for.
+const WANTS_WEB = /\b(search|google|look ?up|browse|online|internet|web|website|latest|newest|recent|currently|current|today|tonight|yesterday|tomorrow|this (week|month|year)|right now|news|headlines|weather|forecast|price|stock|score|who won|release date|202\d)\b|https?:\/\//i;
+const WANTS_ACTION = /\b(run|open|make|create|write|save|delete|remove|move|rename|copy|install|list|show|check|find|start|launch|close|kill|download|read|edit|fix|build|add|file|files|folder|directory|command|terminal|workspace|computer|my|mcp|tool)\b|\w\.\w{1,4}\b|[\\/]/i;
+const GOES_ON = /^\s*(yes|yeah|yep|sure|ok(ay)? (do|go)|do it|go( ahead)?|try again|again|continue|retry)\b/i;
+const WEB = ['web_search', 'web_fetch'];
+
+export const pickTools = (text, offered) => (GOES_ON.test(text) ? offered
+  : offered.filter((tool) => (WEB.includes(tool.name) ? WANTS_WEB : WANTS_ACTION).test(text)));
+
 export function takeOver(text, request, names) {
   if (names.includes('web_search') && OFFLINE.test(text)) return { name: 'web_search', args: { query: request.slice(0, 300) }, raw: text, before: '' };
   if (!names.includes('run_command') || !DO_IT.test(request) || HOW_TO.test(request)) return null;
@@ -166,7 +176,11 @@ export function toolChips(steps = []) {
     const undo = !step.undo ? '' : step.undone
       ? '<em><i class="ph ph-arrow-counter-clockwise"></i> Undone</em>'
       : `<button type="button" class="act" data-action="undo" data-undo="${escapeHtml(step.undo)}" title="Put the files back as they were"><i class="ph ph-arrow-counter-clockwise"></i><span>Undo</span></button>`;
-    return `<div class="tool-step${step.ok === false ? ' failed' : ''}" title="${escapeHtml(step.output || '')}"><i class="ph ${icon}"></i><b>${escapeHtml(label)}</b><span>${escapeHtml(step.summary || '')}</span>${state}${undo}</div>`;
+    // A program the model saved or opened can be run here.
+    const show = step.file && step.ok && !step.undone
+      ? `<button type="button" class="act" data-action="show" data-file="${escapeHtml(step.file)}" title="Open it in the app"><i class="ph ph-play"></i><span>${/\.(py|c|cc|cpp|java)$/i.test(step.file) ? 'Run' : 'View'}</span></button>`
+      : '';
+    return `<div class="tool-step${step.ok === false ? ' failed' : ''}" title="${escapeHtml(step.output || '')}"><i class="ph ${icon}"></i><b>${escapeHtml(label)}</b><span>${escapeHtml(step.summary || '')}</span>${state}${show}${undo}</div>`;
   }).join('')}</div>`;
 }
 

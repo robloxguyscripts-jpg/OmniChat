@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, takeOver, CALL_IT, MAX_STEPS } from './tools.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, takeOver, pickTools, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
@@ -9,7 +9,7 @@ import { initLibrary, openLibrary } from './ollama-library.js';
 import { loadCatalog } from './catalog.js';
 import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
 import { ACCENTS, BACKGROUNDS, HEX, accentColour, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
-import { initCanvas, openCanvas, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
+import { initCanvas, openCanvas, chooseRun, closeRunChoice, canvasKind, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
 import { initExtras, openToolbox } from './extras.js';
@@ -44,6 +44,7 @@ let renamingId = null;
 let confirmDeleteId = null;
 let editingId = null;
 let pinnedToBottom = true;
+let lastTop = 0; // where the chat was at its last scroll
 let saveTimer = 0;
 let saveWarned = false;
 
@@ -538,11 +539,14 @@ function saveBar(program) {
   if (!window.omni?.files) return null;
   const name = SAVE_AS[program.lang] || `${program.code.match(/public\s+class\s+(\w+)/)?.[1] || 'Main'}.java`;
   return {
+    name,
     label: `Save this as ${name} in your workspace?`,
-    answer: async (yes) => {
+    answer: async (yes, renamed) => {
       if (!yes) return;
+      let wanted = (renamed || name).replace(/\\/g, '/');
+      if (!/\.[^./]+$/.test(wanted)) wanted += name.slice(name.lastIndexOf('.'));
       for (let n = 1; n <= 20; n += 1) {
-        const file = n === 1 ? name : name.replace('.', `-${n}.`);
+        const file = n === 1 ? wanted : wanted.replace(/(\.[^./]+)$/, `-${n}$1`);
         const result = await window.omni.files.write(file, program.code);
         if (!result?.error) return toast(`Saved ${file}`);
       }
@@ -560,6 +564,16 @@ function runInApp(reply, chat, written) {
   if (!block?.[2].trim()) return;
   const program = { lang: block[1].toLowerCase(), code: block[2] };
   openCanvas(program.code, program.lang, true, saveBar(program));
+}
+
+// Opens a workspace file in the Canvas, running it when it is a program.
+async function showFile(file, run) {
+  const result = await window.omni?.files?.read(file);
+  if (!result || result.error) return toast(result?.error || 'The file could not be read.');
+  const lang = file.split('.').pop().toLowerCase();
+  // A click asks where to run; a run the model asked for starts in the app.
+  if (run === 'ask' && canvasKind(lang) === 'run') return chooseRun(result.text, lang);
+  openCanvas(result.text, lang, !!run);
 }
 
 function applyMode() {
@@ -635,7 +649,9 @@ async function run(chat, reply, entry, { only, background } = {}) {
     const messages = historyFor(chat, reply, entry);
     // Arena only compares answers, so neither side gets to act.
     const offered = reply.arena ? [] : await unlessStopped(availableTools(), signal);
-    const tools = only ? offered.filter((t) => only.includes(t.name)) : offered;
+    const asked = chat.messages[chat.messages.indexOf(reply) - 1]?.content || '';
+    const allowed = only ? offered.filter((t) => only.includes(t.name)) : offered;
+    const tools = entry.provider === 'ollama' && !only ? pickTools(asked, allowed) : allowed;
     if (tools.length) {
       if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
       messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools)].filter(Boolean).join('\n\n') };
@@ -712,8 +728,19 @@ async function run(chat, reply, entry, { only, background } = {}) {
       if (signal.aborted) throw new Error('Stopped');
       failures = result.ok ? 0 : failures + 1;
       const extension = String(call.args?.path || '').match(WRITTEN)?.[1].toLowerCase();
-      if (result.ok && /(write|create|save)\w*file/i.test(call.name) && extension && typeof call.args.content === 'string' && !call.args.append) {
-        written = { lang: extension, code: call.args.content };
+      if (result.ok && /(write|create|save)\w*file/i.test(call.name) && extension && typeof call.args.content === 'string') {
+        if (!call.args.append) written = { lang: extension, code: call.args.content };
+        if (/^(py|c|cc|cpp|java|html?|svg)$/.test(extension)) done.file = String(call.args.path);
+        // The linked editor follows along with what the model writes.
+        if (prefs.linkedEditor && window.omni.files) window.omni.files.openIn(prefs.linkedEditor, String(call.args.path));
+      }
+      if (result.show) {
+        done.file = result.show;
+        if (chat.id === activeId) showFile(result.show, true);
+      }
+      if (done.file) {
+        persist();
+        refreshFull(reply);
       }
       const enough = failures >= 3 ? '\n\nThree tool calls in a row have failed. Do not call another: tell the user what failed and what they can do.' : '';
       messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) + enough });
@@ -1281,13 +1308,22 @@ function saveSettings(event) {
     const field = p === 'custom' ? 'customBase' : `${p}Key`;
     return next[field] && next[field] !== settings[field];
   });
+  const before = new Set(listModels(settings).map((m) => m.id));
   settings = next;
   if (!store.saveSettings(settings)) return toast('Settings could not be saved: local storage is full.');
   closeOverlays();
-  const first = added && listModels(settings).find((m) => m.provider === added);
-  if (first) setModel(first.id);
+  const models = listModels(settings);
+  const listed = (id) => models.some((m) => m.id === id);
+  // A selected key model that was renamed or removed moves to another of the
+  // same provider, instead of dropping back to a Puter one.
+  const sibling = (id) => models.find((m) => m.badge === 'BYOK' && m.provider === String(id).split('|')[0]);
+  const fresh = models.find((m) => m.badge === 'BYOK' && !before.has(m.id));
+  const keyed = added && !String(prefs.model).startsWith(`${added}|`) && models.find((m) => m.provider === added);
+  const chosen = fresh || keyed || (!listed(prefs.model) && sibling(prefs.model));
+  if (!listed(prefs.modelB) && sibling(prefs.modelB)) setModel(sibling(prefs.modelB).id, 'B');
+  if (chosen) setModel(chosen.id);
   else renderModelPill();
-  toast(first ? `Saved. Now using ${first.model}` : 'Settings saved');
+  toast(chosen ? `Saved. Now using ${chosen.model}` : 'Settings saved');
 }
 
 /* ---------- model catalog ---------- */
@@ -1469,11 +1505,13 @@ $('#thread').addEventListener('click', (event) => {
   } else if (action === 'canvas') {
     const block = button.closest('.code-block');
     openCanvas(block.querySelector('code').textContent, block.dataset.lang);
+  } else if (action === 'show') {
+    showFile(button.dataset.file, 'ask');
   } else if (action === 'fork') {
     fork(id);
   } else if (action === 'run') {
     const block = button.closest('.code-block');
-    openCanvas(block.querySelector('code').textContent, block.dataset.lang, true);
+    chooseRun(block.querySelector('code').textContent, block.dataset.lang);
   } else if (action === 'preview') {
     togglePreview(button);
   } else if (action === 'regenerate') {
@@ -1524,8 +1562,43 @@ $('#thread').addEventListener('keydown', (event) => {
 
 $('#scroll').addEventListener('scroll', () => {
   const el = $('#scroll');
-  pinnedToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  // Following resumes only on the way down, so the first step of a move upward
+  // is not pulled back to the end.
+  if (el.scrollHeight - el.scrollTop - el.clientHeight >= 48) pinnedToBottom = false;
+  else if (el.scrollTop > lastTop) pinnedToBottom = true;
+  lastTop = el.scrollTop;
   $('#jumpBtn').classList.toggle('show', !pinnedToBottom);
+  $('#upBtn').classList.toggle('show', !!promptAbove());
+});
+
+// The nearest prompt of yours that has scrolled out of sight above.
+function promptAbove() {
+  const top = $('#scroll').getBoundingClientRect().top;
+  return [...document.querySelectorAll('.message.user')].reverse().find((m) => m.getBoundingClientRect().top < top - 4);
+}
+// Animated here, as the built-in smooth scroll does not always move. Turning
+// the wheel or pressing the mouse takes over.
+let gliding = 0;
+function glide(el, to, ms) {
+  cancelAnimationFrame(gliding);
+  const from = el.scrollTop;
+  const began = performance.now();
+  const step = (now) => {
+    const part = ms ? Math.min(1, Math.max(0, now - began) / ms) : 1;
+    el.scrollTop = from + (to - from) * (1 - (1 - part) ** 3);
+    if (part < 1) gliding = requestAnimationFrame(step);
+  };
+  gliding = requestAnimationFrame(step);
+}
+for (const type of ['wheel', 'pointerdown', 'touchstart']) $('#scroll').addEventListener(type, () => cancelAnimationFrame(gliding), { passive: true });
+$('#upBtn').addEventListener('click', () => {
+  const prompt = promptAbove();
+  if (!prompt) return;
+  pinnedToBottom = false;
+  const still = document.documentElement.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const el = $('#scroll');
+  const by = prompt.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
+  glide(el, el.scrollTop + by, still ? 0 : 450 * (Number(getComputedStyle(document.documentElement).getPropertyValue('--t')) || 1));
 });
 $('#jumpBtn').addEventListener('click', () => {
   pinnedToBottom = true;
@@ -1630,6 +1703,8 @@ for (const id of ['#paletteOverlay', '#catalogOverlay', '#settingsOverlay']) {
   });
 }
 $('#settingsForm').addEventListener('submit', saveSettings);
+// A saved key shows as dots; typing replaces it rather than adding to it.
+$('#settingsForm').addEventListener('focusin', (event) => { if (/Key$/.test(event.target.name)) event.target.select(); });
 $('#settingsForm').addEventListener('click', (event) => {
   const chip = event.target.closest('[data-chip]');
   if (chip) toggleChip(chip);
@@ -1664,7 +1739,8 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     setCanvasOpen(!isCanvasOpen());
   } else if (event.key === 'Escape') {
-    if (isOpen('#closeOverlay')) closeChoice('cancel');
+    if (isOpen('#runOverlay')) closeRunChoice();
+    else if (isOpen('#closeOverlay')) closeChoice('cancel');
     else if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();
       toggleProjectMenu(false);
@@ -1717,7 +1793,7 @@ $('#personaSelect').innerHTML = [...document.querySelectorAll('#personas button'
 $('#drawer').inert = true;
 applyAppearance(prefs);
 initSpotlight();
-initCanvas(prefs, persistPrefs, copy);
+initCanvas(prefs, persistPrefs, copy, toast);
 // A tool wants to write a code file: it is shown here first.
 window.omni?.onPropose?.((file) => openCanvas(file.content, file.path.split('.').pop().toLowerCase(), false, {
   label: `Write ${file.path.split(/[\\/]/).pop()} to your workspace?`, answer: (yes) => window.omni.answerProposal(file.id, yes)
@@ -1775,7 +1851,7 @@ initLibrary({
 });
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
 applyMode();
-initWorkspace(toast);
+initWorkspace(toast, { prefs, persistPrefs });
 showWhatsNew(prefs, persistPrefs);
 // An Ollama set up from the app needs a moment to start before it can load.
 setTimeout(() => warm(prefs.model), 3000);

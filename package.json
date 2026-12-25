@@ -1,7 +1,7 @@
 {
   "name": "omnichat",
   "productName": "OmniChat",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "OmniChat, a hybrid AI chat client for Windows, macOS and Linux",
   "author": "OmniChat contributors",
   "license": "MIT",
@@ -25,6 +25,7 @@
       "shortcuts.js",
       "agent.js",
       "vault.js",
+      "keys.js",
       "runner.js",
       "webguard.js",
       "selection.js",

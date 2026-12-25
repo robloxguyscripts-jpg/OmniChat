@@ -187,40 +187,68 @@ function createRunner({ dir, fetcher, system = true }) {
   const input = (text) => { current?.stdin.write(text); };
   const endInput = () => { current?.stdin.end(); };
 
+  // Writes the program into a folder, compiling it if the language needs it,
+  // and says how to start it.
+  async function prepare(lang, code, found, work, options) {
+    const name = { python: 'main.py', c: 'main.c', cpp: 'main.cpp', java: 'Main.java' }[lang];
+    fs.writeFileSync(path.join(work, name), code);
+    if (lang === 'c' || lang === 'cpp') {
+      const program = path.join(work, `program${EXE}`);
+      // Output is not held back, so a prompt shows before the program waits.
+      const helper = lang === 'cpp' ? 'omni_live.cpp' : 'omni_live.c';
+      fs.writeFileSync(path.join(work, helper), '#include <stdio.h>\n__attribute__((constructor)) static void omni_live(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n');
+      const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, helper, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : [])];
+      // The first Zig build also builds its libraries, which takes a while.
+      const built = await exec(found.command, [...found.args, ...flags], { ...options, timeout: 300000 });
+      return built.code === 0 ? { command: program, args: [] } : { error: built.output || 'It did not compile.' };
+    }
+    if (lang === 'java') {
+      const main = javaClass(code);
+      fs.renameSync(path.join(work, name), path.join(work, `${main.file}.java`));
+      fs.writeFileSync(path.join(work, 'OmniRun.java'), JAVA_LAUNCHER);
+      const compiler = found.command === 'java' ? 'javac' : path.join(path.dirname(found.command), `javac${EXE}`);
+      const built = await exec(compiler, ['-encoding', 'utf-8', '-d', '.', `${main.file}.java`, 'OmniRun.java'], { ...options, timeout: 120000 });
+      return built.code === 0 ? { command: found.command, args: ['-cp', '.', 'OmniRun', main.name] } : { error: built.output || 'It did not compile.' };
+    }
+    return { command: found.command, args: [...found.args, '-u', name] };
+  }
+
+  const settings = (work) => ({ cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  // A script that runs the program in its own terminal window, outside the app.
+  async function external(language, code) {
+    const lang = LANGUAGES[String(language).toLowerCase()];
+    const found = lang && await find(lang);
+    if (!found) return { ok: false, output: 'The tool for this language is not installed. Use Run inside OmniChat to download it.' };
+    // The program stays after this returns, so the folder is left to the system.
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-open-'));
+    const built = await prepare(lang, code, found, work, settings(work));
+    if (built.error) return { ok: false, output: built.error };
+    const words = [built.command, ...built.args];
+    const script = path.join(work, WIN ? 'run.cmd' : MAC ? 'run.command' : 'run.sh');
+    if (WIN) {
+      const quote = (word) => `"${word.replace(/%/g, '%%')}"`;
+      fs.writeFileSync(script, ['@echo off', 'chcp 65001 >nul', 'set PYTHONIOENCODING=utf-8', `cd /d ${quote(work)}`, words.map(quote).join(' '), 'echo.', 'pause', ''].join('\r\n'));
+    } else {
+      const quote = (word) => `'${word.replace(/'/g, "'\\''")}'`;
+      fs.writeFileSync(script, ['#!/bin/sh', `cd ${quote(work)}`, words.map(quote).join(' '), "printf '\\nPress Enter to close'", 'read _', ''].join('\n'), { mode: 0o755 });
+    }
+    return { ok: true, script };
+  }
+
   async function run(language, code, { onData } = {}) {
     const lang = LANGUAGES[String(language).toLowerCase()];
     const found = lang && await find(lang);
     if (!found) return { ok: false, output: 'The tool for this language is not installed.' };
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-run-'));
-    const options = { cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] };
+    const options = settings(work);
     // The program itself shows output as it comes and takes what is typed. It
     // may be waiting for the user, so it gets longer; Stop ends it sooner.
     const live = { ...options, stdio: ['pipe', 'pipe', 'pipe'], timeout: 600000, onData, onSpawn: (child) => { current = child; } };
     try {
-      const name = { python: 'main.py', c: 'main.c', cpp: 'main.cpp', java: 'Main.java' }[lang];
-      fs.writeFileSync(path.join(work, name), code);
-      let result;
-      if (lang === 'c' || lang === 'cpp') {
-        const program = path.join(work, `program${EXE}`);
-        // Output is not held back, so a prompt shows before the program waits.
-        const helper = lang === 'cpp' ? 'omni_live.cpp' : 'omni_live.c';
-        fs.writeFileSync(path.join(work, helper), '#include <stdio.h>\n__attribute__((constructor)) static void omni_live(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n');
-        const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, helper, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : [])];
-        // The first Zig build also builds its libraries, which takes a while.
-        const built = await exec(found.command, [...found.args, ...flags], { ...options, timeout: 300000 });
-        if (built.code !== 0) return { ok: false, output: built.output || 'It did not compile.' };
-        result = await exec(program, [], live);
-      } else if (lang === 'java') {
-        const main = javaClass(code);
-        fs.renameSync(path.join(work, name), path.join(work, `${main.file}.java`));
-        fs.writeFileSync(path.join(work, 'OmniRun.java'), JAVA_LAUNCHER);
-        const compiler = found.command === 'java' ? 'javac' : path.join(path.dirname(found.command), `javac${EXE}`);
-        const built = await exec(compiler, ['-encoding', 'utf-8', '-d', '.', `${main.file}.java`, 'OmniRun.java'], { ...options, timeout: 120000 });
-        if (built.code !== 0) return { ok: false, output: built.output || 'It did not compile.' };
-        result = await exec(found.command, ['-cp', '.', 'OmniRun', main.name], live);
-      } else {
-        result = await exec(found.command, [...found.args, '-u', name], live);
-      }
+      const built = await prepare(lang, code, found, work, options);
+      if (built.error) return { ok: false, output: built.error };
+      const result = await exec(built.command, built.args, live);
       const ended = result.code === 0 ? '' : `\n[exit code ${result.code}]`;
       return { ok: result.code === 0, output: `${result.output}${ended}`.trim() || '(no output)' };
     } catch (error) {
@@ -233,7 +261,7 @@ function createRunner({ dir, fetcher, system = true }) {
 
   const downloadOllama = (progress, signal) => fetchTool('ollama', progress, signal);
 
-  return { status, download, downloadOllama, run, input, endInput };
+  return { status, download, downloadOllama, run, external, input, endInput };
 }
 
 module.exports = { createRunner, javaClass, LANGUAGES };

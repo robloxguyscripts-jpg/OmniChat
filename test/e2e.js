@@ -188,7 +188,18 @@ async function run(win) {
   await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\nprint("ran", 6*7)\\n\`\`\`'}})();`);
   await send('python please');
   await wait(1500);
-  await js(`$$('[data-action="run"]').at(-1).click();`);
+  await js(`$$('[data-action="run"]').at(-1).click();await wait(300);`);
+  check('Run asks inside or outside', await js(`return $('#runOverlay').classList.contains('open') && !!$('#runOutside')`) === true);
+  await shot('run-choice');
+  // Outside: a script for a terminal is made and handed to the system.
+  const { shell } = require('electron');
+  const openPath = shell.openPath;
+  let opened = '';
+  shell.openPath = async (file) => { opened = file; return ''; };
+  await js(`$('#runOutside').click();await wait(4000);`);
+  check('Run outside opens a terminal script', process.platform === 'linux' || (fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('main.py')) || opened);
+  shell.openPath = openPath;
+  await js(`$$('[data-action="run"]').at(-1).click();await wait(300);$('#runInside').click();`);
   const outcome = () => js(`return $('#canvasStage .run-out')?.textContent||''`);
   for (let i = 0; i < 30 && !/ran 42|not installed/.test(await outcome()); i += 1) await wait(1000);
   check('Run shows the output, or offers the download', /ran 42|not installed/.test(await outcome()) || await outcome());
@@ -202,7 +213,7 @@ async function run(win) {
     await js(`window.puter.ai.chat=async()=>(async function*(){yield{text:'\`\`\`python\\n'+${JSON.stringify(code)}+'\\n\`\`\`'}})();`);
     await send('more python');
     await wait(1500);
-    await js(`$$('[data-action="run"]').at(-1).click();`);
+    await js(`$$('[data-action="run"]').at(-1).click();await wait(300);$('#runInside').click();`);
   };
   approve = false;
   await python(`${'# filler\n'.repeat(2600)}print("LAST-LINE")`);
@@ -402,6 +413,8 @@ async function run(win) {
   await send('make a python program');
   for (let i = 0; i < 30 && !/auto 25|not installed/.test(await outcome()); i += 1) await wait(1000);
   check('an asked-for program runs in the app by itself', /auto 25|not installed/.test(await outcome()) && await js(`return $('#canvas').classList.contains('open')`) === true || await outcome());
+  await js(`$('#canvasRename').click();$('#canvasName').value='squares';$('#canvasApply').click();await wait(1200);`);
+  check('a saved program can be renamed first', fs.existsSync(path.join(T, 'OmniChat Workspace', 'squares.py')));
   await js(`$('#canvasClose').click();await wait(400);$('#newChatBtn').click();`);
   await send('explain python to me');
   await wait(1500);
@@ -418,6 +431,46 @@ async function run(win) {
   win.isVisible = () => shown;
   win.show = () => { shown = true; };
   win.hide = () => { shown = false; };
+
+  // Code with no language still gets Run, and the open tool runs a file in the app.
+  check('untagged code is recognised', await js(`const {renderMarkdown}=await import('/src/markdown.js');const f='\`\`\`\\n';
+    return ['print("a")','#include <iostream>\\nint main(){}','#include <stdio.h>\\nint main(){}','public class A {}'].every((c)=>renderMarkdown(f+c+'\\n\`\`\`').includes('data-action="run"'))
+      && !renderMarkdown(f+'just some words\\n\`\`\`').includes('data-action="run"')`) === true);
+  fs.writeFileSync(path.join(T, 'OmniChat Workspace', 'hello.py'), 'print("from a file", 3*3)');
+  approve = true;
+  await js(`$('#canvasClose').click();$('#newChatBtn').click();window.puter.ai.chat=async(m)=>{const reply=m.at(-1).content.startsWith('Result of')?'Done.':'<tool_call>{"name":"open","arguments":{"target":"hello.py"}}</tool_call>';return (async function*(){yield{text:reply}})()};`);
+  await send('open hello.py');
+  for (let i = 0; i < 40 && !/from a file 9|not installed/.test(await outcome()); i += 1) await wait(1000);
+  check('opening a program runs it inside the app', /from a file 9|not installed/.test(await outcome()) && await js(`return !!$$('[data-action="show"]').length`) === true || await outcome());
+  await js(`$('#canvasClose').click();await wait(400);`);
+
+  // The workspace panel: a new file, live changes, running it and linking.
+  await js(`$('#filesBtn').click();await wait(800);$('#wsName').value='made.py';$('#wsNew').click();await wait(1000);`);
+  const made = path.join(T, 'OmniChat Workspace', 'made.py');
+  check('a new file is made from the panel', fs.existsSync(made));
+  fs.writeFileSync(made, 'print("edited outside", 4*4)');
+  for (let i = 0; i < 20 && !await js(`return $('#wsText').value.includes('edited outside')`); i += 1) await wait(300);
+  check('a change saved elsewhere appears', await js(`return $('#wsText').value.includes('edited outside')`));
+  await shot('workspace-204');
+  const wanted = await js(`return [...$('#wsTabs').querySelectorAll('[data-tab]')].map((t)=>t.dataset.tab)`);
+  const files = require(path.join(root, 'workspace.js'));
+  const opening = files.open;
+  let sent = null;
+  files.open = (name, base, list) => { sent = list; };
+  await js(`const b=$('#wsEditors [data-editor]');if(b){b.click();await wait(500);}`);
+  check('the editor gets every open tab', !sent || [...sent].sort().join() === [...wanted].sort().join() && sent.at(-1) === 'made.py' || [sent, wanted]);
+  files.open = opening;
+  await js(`$('#wsRun').click();await wait(800);$('#runInside').click();await wait(500);`);
+  for (let i = 0; i < 40 && !/edited outside 16|not installed/.test(await outcome()); i += 1) await wait(1000);
+  check('Run works from the panel', /edited outside 16|not installed/.test(await outcome()) || await outcome());
+  await js(`$('#canvasClose').click();await wait(400);`);
+  approve = false;
+
+  check('a local model is offered only what the message needs', await js(`const {pickTools}=await import('/src/tools.js');
+    const all=['web_search','web_fetch','run_command','write_file'].map((name)=>({name}));const got=(t)=>pickTools(t,all).map((x)=>x.name).join();
+    return ['hi','Hello!','how are you?','tell me a joke','explain recursion'].every((t)=>got(t)==='')
+      && got('what is the weather today?')==='web_search,web_fetch' && got('create a folder called demo')==='run_command,write_file'
+      && got('yes do it')==='web_search,web_fetch,run_command,write_file'`) === true);
 
   // A code file a tool wants to write is shown in the app first.
   await js(`$('#toolBtn').click();await wait(200);$('[data-tool="tools"]').click();await wait(300);$('[data-mode="review"]').click();await wait(600);$('#toolClose').click();`);
@@ -438,11 +491,46 @@ async function run(win) {
   check('Decline does not', !written('no.html'));
   await js(`$('#canvasClose').click();await wait(400);$('#newChatBtn').click();`);
 
+  // A renamed API key model stays with its provider instead of going to Puter.
+  const keyModel = (models) => js(`$('#settingsBtn').click();await wait(300);const f=$('#settingsForm');f.elements.groqKey.value='test-key';f.elements.groqModels.value='${models}';f.requestSubmit();await wait(400);return $('#modelName').textContent`);
+  const firstPick = await keyModel('model-one');
+  const renamed = await keyModel('model-two');
+  const added = await keyModel('model-two, model-three');
+  check('changing a key model stays on that key', firstPick === 'model-one' && renamed === 'model-two' && added === 'model-three' || [firstPick, renamed, added]);
+
+  // The real key is added as a request leaves, and only for its own address.
+  let got = '';
+  const server = require('node:http').createServer((req, res) => {
+    if (req.method !== 'OPTIONS') got = req.headers.authorization || '';
+    res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' }).end('{"data":[]}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/v1`;
+  const inPage = await js(`$('#settingsBtn').click();await wait(300);const f=$('#settingsForm');f.elements.customBase.value='${base}';f.elements.customKey.value='real-secret-key';f.elements.customModels.value='m';f.requestSubmit();await wait(300);
+    const kept=JSON.parse(localStorage.getItem('omnichat.settings')).customKey;await (await fetch('${base}/models',{headers:{Authorization:'Bearer '+kept}})).json();return kept`);
+  check('the page holds a stand-in and the request carries the key', inPage === 'omni-key:customKey' && got === 'Bearer real-secret-key' || [inPage, got]);
+  server.close();
+  // Back to a Puter model and no keys for what follows.
+  await js(`$('#settingsBtn').click();await wait(300);const f=$('#settingsForm');for(const n of ['groqKey','customKey','customBase','customModels'])f.elements[n].value='';f.requestSubmit();await wait(400);`);
+
+  // The up button goes back to the prompt that scrolled away.
+  await js(`$('#newChatBtn').click();window.puter.ai.chat=async()=>(async function*(){yield{text:'A long line.\\n\\n'.repeat(80)}})();`);
+  await send('first question');
+  await wait(1500);
+  await send('second question');
+  await wait(2000);
+  const offset = () => js(`return $('#scroll').scrollTop`);
+  const startedAt = await offset();
+  check('the up button shows', await js(`return $('#upBtn').classList.contains('show')`));
+  await js(`$('#upBtn').click();await wait(1500);`);
+  check('it scrolls up to the last prompt', await offset() < startedAt && await js(`return Math.abs($$('.message.user').at(-1).getBoundingClientRect().top - $('#scroll').getBoundingClientRect().top - 12) < 40`) === true);
+
   // The window is sized to its screen.
   const size = require(path.join(root, 'window-size.js'));
   const area = (width, height) => ({ x: 0, y: 0, width, height });
   const is = (got, want) => (got.width === want[0] && got.height === want[1]) || got;
   check('a big screen opens a bigger window', is(size.opening(area(3840, 2112)), [2880, 1584]));
+  check('the app is drawn to suit the screen', JSON.stringify([size.zoom(area(1920, 1040)), size.zoom(area(2560, 1400)), size.zoom(area(1366, 728)), size.zoom(area(3840, 2112)), size.zoom(area(3840, 2112), 1000)]) === "[1,1.35,0.85,1.5,1]");
   check('a usual screen keeps at least the usual size', is(size.opening(area(1920, 1040)), [1440, 820]));
   check('a small screen is not overfilled', is(size.opening(area(1024, 728)), [1024, 728]));
   check('a window too big for its screen is pulled inside', JSON.stringify(size.inside({ x: 900, y: 50, width: 1440, height: 820 }, area(1280, 680))) === '{"width":1280,"height":680,"x":0,"y":0}' || 'wrong');

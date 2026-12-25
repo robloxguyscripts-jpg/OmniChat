@@ -82,6 +82,7 @@
         <div class="thread" id="thread"></div>
       </div>
       <div class="composer-wrap">
+      <button class="jump-btn" id="upBtn" title="Up to the last prompt"><i class="ph ph-arrow-up"></i></button>
       <button class="jump-btn" id="jumpBtn" title="Jump to latest"><i class="ph ph-arrow-down"></i></button>
         <div class="segmented" id="personas" role="tablist" aria-label="Persona">
           <span class="thumb"></span>
@@ -133,6 +134,8 @@
           <button class="icon-btn" id="canvasClose" title="Close (Ctrl+\)"><i class="ph ph-x"></i></button>
         </div>
         <div class="canvas-ask" id="canvasAsk" hidden><i class="ph-fill ph-file-code"></i><span id="canvasAskText"></span>
+          <input type="text" id="canvasName" spellcheck="false" autocomplete="off" aria-label="File name" hidden>
+          <button type="button" class="icon-btn" id="canvasRename" title="Change the file name" hidden><i class="ph ph-pencil-simple"></i></button>
           <button type="button" class="btn primary" id="canvasApply"><i class="ph-bold ph-check"></i> Apply</button>
           <button type="button" class="btn" id="canvasDecline"><i class="ph ph-x"></i> Decline</button></div>
         <div class="canvas-stage" id="canvasStage"></div>
@@ -259,7 +262,10 @@
         <button type="button" class="icon-btn" id="wsClose" title="Close"><i class="ph ph-x"></i></button>
       </div>
       <div class="ws-main">
-        <div class="ws-list" id="wsList"></div>
+        <div class="ws-side">
+          <div class="ws-new"><input type="text" id="wsName" placeholder="Find or name a file" spellcheck="false" autocomplete="off" aria-label="Find or name a file"><button type="button" class="icon-btn" id="wsNew" title="New file with this name"><i class="ph ph-file-plus"></i></button></div>
+          <div class="ws-list" id="wsList"></div>
+        </div>
         <div class="ws-edit">
           <div class="ws-tabs" id="wsTabs"></div>
           <textarea id="wsText" spellcheck="false" disabled aria-label="File contents"></textarea>
@@ -268,7 +274,10 @@
       <div class="modal-foot">
         <span class="ws-editors" id="wsEditors"></span>
         <span class="spacer"></span>
+        <label class="pick ws-link" title="Files the model writes open in the linked editor"><i class="ph ph-link"></i><select id="wsLink" aria-label="Linked editor"></select></label>
         <button type="button" class="btn" id="wsRefresh"><i class="ph ph-arrows-clockwise"></i> Refresh</button>
+        <button type="button" class="btn" id="wsAsk" disabled><i class="ph ph-chat-circle"></i> Ask about it</button>
+        <button type="button" class="btn" id="wsRun" disabled><i class="ph ph-play"></i> Run</button>
         <button type="button" class="btn primary" id="wsSave" disabled><i class="ph ph-floppy-disk"></i> Save</button>
       </div>
     </div>
@@ -288,6 +297,23 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="closeQuit"><i class="ph ph-power"></i> Quit</button>
         <button type="button" class="btn primary" id="closeTray"><i class="ph ph-tray"></i> Minimize to tray</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="runOverlay">
+    <div class="modal closing" role="dialog" aria-label="Where to run">
+      <div class="modal-head">
+        <div><h2><i class="ph-fill ph-play-circle"></i>Run this code</h2></div>
+        <button type="button" class="icon-btn" id="runCancel" title="Cancel"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p>Inside OmniChat shows the output in the Canvas. Outside opens a terminal window.</p>
+      </div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="runOutside"><i class="ph ph-arrow-square-out"></i> Run outside</button>
+        <button type="button" class="btn primary" id="runInside"><i class="ph ph-app-window"></i> Run inside OmniChat</button>
       </div>
     </div>
   </div>
@@ -349,7 +375,6 @@
 
   <div class="update-banner" id="updateBanner"><i class="ph-fill ph-sparkle"></i><span></span><button class="btn primary" data-update>Update now</button><button class="icon-btn" id="updateLater" title="Later"><i class="ph ph-x"></i></button></div>
 
-  <div class="auth-help" id="authHelp" hidden><button class="btn" data-browser-signin><i class="ph ph-globe"></i> Window not working? Click here</button><button class="icon-btn" id="authHelpClose" title="Dismiss"><i class="ph ph-x"></i></button></div>
 
   <div class="drop-overlay" id="dropOverlay"><div><i class="ph-bold ph-upload-simple"></i><strong>Drop to attach</strong><span id="dropHint"></span></div></div>
 

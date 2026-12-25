@@ -12,16 +12,27 @@ export const copyButton = (label = 'Copy') => `
     <span class="copy-label">${label}</span>
   </button>`;
 
+// Only clear signs of a program count, so ordinary text stays text.
+function guess(code) {
+  if (/^\s*#include\s*<(iostream|vector|string)>|\bstd::/m.test(code)) return 'cpp';
+  if (/^\s*#include\s*<\w+\.h>/m.test(code)) return 'c';
+  if (/^\s*(public\s+)?class\s+\w+[^\n]*\{/m.test(code)) return 'java';
+  if (/^\s*(def \w+\(|from \w+ import |import (os|sys|math|random|time|turtle|tkinter|datetime)\b|print\(|for \w+ in [^\n]*:\s*$)/m.test(code)) return 'python';
+  return '';
+}
+
 marked.use({
   gfm: true,
   breaks: true,
   renderer: {
+
     // Raw HTML in a reply is shown as text so it cannot restyle or script the app.
     html({ text }) {
       return escapeHtml(text);
     },
     code({ text, lang }) {
-      const language = (lang || '').trim().split(/\s+/)[0].toLowerCase();
+      // Small models often leave the language off, which would leave no Run button.
+      const language = (lang || '').trim().split(/\s+/)[0].toLowerCase().replace(/^python3$/, 'python') || guess(text);
       const known = language && hljs.getLanguage(language);
       const body = known ? hljs.highlight(text, { language, ignoreIllegals: true }).value : escapeHtml(text);
       const previewable = language === 'html' || language === 'svg' || /^\s*(<!doctype html|<html)/i.test(text);

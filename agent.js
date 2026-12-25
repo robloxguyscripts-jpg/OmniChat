@@ -617,7 +617,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       const result = await exec(...shellCommand(text), { cwd: full, stdio: ['ignore', 'pipe', 'pipe'] });
       return `Exit code ${result.code}\n${result.output}`;
     },
-    async open({ target }) {
+    async open({ target }, made) {
       changes();
       const text = String(target || '').trim();
       if (!text) throw new Error('open needs "target".');
@@ -627,6 +627,11 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
         return `Opened ${text}`;
       }
       const { full, inside } = locate(text);
+      // A program or page in the workspace is shown and run inside the app.
+      if (inside && /\.(py|c|cc|cpp|java|html?|svg)$/i.test(full) && fs.existsSync(full)) {
+        made.show = full;
+        return `Shown in OmniChat, where it can be run: ${full}`;
+      }
       if (fs.existsSync(full)) {
         await allow(true, { title: inside ? 'Open a file' : 'Open a file outside the workspace', text: full });
         const failure = await openPath(full);
@@ -656,7 +661,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     const made = {};
     try {
       if (state.mode === 'off') throw new Error('Tools are turned off.');
-      if (Object.hasOwn(run, name)) return { ok: true, output: clip(String(await run[name](args || {}, made))), ...(made.undo ? { undo: made.undo } : {}) };
+      if (Object.hasOwn(run, name)) return { ok: true, output: clip(String(await run[name](args || {}, made))), ...(made.undo ? { undo: made.undo } : {}), ...(made.show ? { show: made.show } : {}) };
       const match = (await servers()).find(({ server, tool }) => `${server}__${tool.name}` === name);
       if (!match) throw new Error(`There is no tool called ${name}.`);
       const json = JSON.stringify(args, null, 2);

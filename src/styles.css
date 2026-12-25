@@ -447,8 +447,16 @@ body.arena .thread, body.arena .composer-wrap { max-width: 1180px; }
 .modal.ws { width: 900px; max-width: calc(100% - 32px); height: 600px; max-height: calc(100% - 32px); display: flex; flex-direction: column; border-color: rgba(var(--accent-rgb), 0.45); }
 .modal.ws .modal-head p { overflow-wrap: anywhere; }
 .ws-main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
-.ws-list { width: clamp(150px, 28%, 260px); flex: none; overflow: auto; padding: 8px; border-right: 1px solid var(--line); background: var(--side); }
+.ws-side { width: clamp(150px, 28%, 260px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--side); }
+.ws-new { display: flex; gap: 4px; padding: 8px 8px 0; }
+.ws-new input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--canvas); color: var(--text); font-size: 12px; }
+.ws-new input:focus { border-color: rgba(var(--accent-rgb), 0.6); outline: none; }
+.ws-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.ws .modal-foot { flex-wrap: wrap; }
+.ws .pick.ws-link { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+.ws-link i { color: var(--accent); font-size: 15px; }
 .ws-list button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px 5px calc(8px + var(--depth, 0) * 10px); border-radius: 7px; font-size: 12px; text-align: left; color: var(--muted); }
+.ws-list button[hidden] { display: none; }
 .ws-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-list button:hover { background: var(--hover); color: var(--text); }
 .ws-list button.active { background: rgba(var(--accent-rgb), 0.14); color: var(--text); }
@@ -571,9 +579,6 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 .update-banner a { display: flex; align-items: center; text-decoration: none; }
 
 /* Sign-in help, shown under the Puter window */
-.auth-help { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 6px; padding: 7px; border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.55); background: var(--raised); box-shadow: var(--edge), 0 0 36px rgba(var(--accent-rgb), 0.3); white-space: nowrap; }
-.auth-help .btn { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; }
-.auth-help i { color: var(--accent); }
 
 #updateBtn { margin-right: 4px; align-self: center; }
 #updateBtn:disabled { opacity: 0.8; color: var(--accent); }
@@ -581,6 +586,11 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 /* Edge polish */
 .composer-wrap { position: relative; container-type: inline-size; }
 .jump-btn { bottom: calc(100% + 8px); z-index: 5; }
+.jump-btn { transition: opacity calc(0.25s * var(--t)), transform calc(0.3s * var(--t)) var(--spring); }
+.jump-btn:hover { transform: translateY(-2px); color: var(--accent); }
+#upBtn { margin-left: -54px; }
+.canvas-ask [hidden] { display: none; }
+.canvas-ask input { flex: 1; min-width: 120px; padding: 6px 9px; border: 1px solid rgba(var(--accent-rgb), 0.6); border-radius: 7px; background: var(--canvas); color: var(--text); font-size: 12.5px; outline: none; }
 #personas { overflow-x: auto; scrollbar-width: none; }
 @container (max-width: 640px) { .hint { display: none; } }
 .code-block { container-type: inline-size; }
@@ -598,7 +608,7 @@ mark { background: rgba(var(--accent-rgb), 0.35); color: inherit; border-radius:
 /* Small entrances. Additive; :where keeps specificity low so other effects still win. */
 @keyframes rise-in { from { opacity: 0; translate: 0 8px; } }
 :where(.thread) > :where(.message:not(.enter), .arena-row, .empty) { animation: rise-in calc(0.35s * var(--t)) var(--spring) backwards; }
-:where(.model-menu.open) .menu-item, :where(.drawer.open .drawer-body, .toolbox .modal-body) > *, .slash-menu.open, .folder-chip, .auth-help, .update-banner.show { animation: rise-in calc(0.3s * var(--t)) var(--spring) backwards; }
+:where(.model-menu.open) .menu-item, :where(.drawer.open .drawer-body, .toolbox .modal-body) > *, .slash-menu.open, .folder-chip, .update-banner.show { animation: rise-in calc(0.3s * var(--t)) var(--spring) backwards; }
 :where(.model-menu.open) .menu-item:nth-child(n+3), :where(.drawer.open .drawer-body, .toolbox .modal-body) > :nth-child(n+2) { animation-delay: calc(40ms * var(--t)); }
 :where(.model-menu.open) .menu-item:nth-child(n+7), :where(.drawer.open .drawer-body, .toolbox .modal-body) > :nth-child(n+4) { animation-delay: calc(80ms * var(--t)); }
 @keyframes pop-in { from { opacity: 0; scale: 0.92; } }

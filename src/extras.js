@@ -189,9 +189,13 @@ async function checkForUpdate(manual) {
 
 /* ---------- backup ---------- */
 
-function exportBackup() {
+async function exportBackup() {
   const data = { app: 'OmniChat', format: 1, chats: app.chats(), prefs: app.prefs, projects: app.projects() };
-  if ($('#backupKeys').checked) data.settings = app.settings();
+  if ($('#backupKeys').checked) {
+    const keys = await window.omni?.keys?.export();
+    if (!keys) return app.toast('Not exported.');
+    data.settings = { ...app.settings(), ...keys };
+  }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   link.download = `omnichat-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -308,7 +312,6 @@ async function browserSignIn() {
   if (!token || !window.puter) return;
   app.stop(); // the request still waiting on the popup cannot finish
   window.puter.setAuthToken(token);
-  $('#authHelp').hidden = true;
   app.toast('Signed in. Press Regenerate or send your message again.');
 }
 
@@ -416,9 +419,7 @@ export async function initExtras(hooks) {
     if (pref !== 'autoUpdateCheck') applyNative();
   });
 
-  window.omni?.onAuthPopup(() => { $('#authHelp').hidden = !!window.puter?.auth?.isSignedIn?.(); });
   document.querySelectorAll('[data-browser-signin]').forEach((button) => button.addEventListener('click', browserSignIn));
-  $('#authHelpClose').addEventListener('click', () => { $('#authHelp').hidden = true; });
   $('#updateBtn').addEventListener('click', installUpdate);
   $('[data-update]').addEventListener('click', installUpdate);
   window.omni?.onUpdateProgress((percent) => { $('#updateBtn span').textContent = `${percent}%`; });

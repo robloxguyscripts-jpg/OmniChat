@@ -44,18 +44,24 @@ if (!step) {
         const stored = () => js(`JSON.parse(localStorage.getItem('omnichat.settings') || '{}')`);
         const shown = () => js(`document.querySelector('#settingsBtn').click(); [document.querySelector('#settingsForm').elements.geminiKey.value, document.querySelector('#settingsForm').elements.customKey.value]`);
         if (step === 'old') {
-          await js(`localStorage.setItem('omnichat.settings', JSON.stringify({ geminiKey: '${KEY}', customKey: '${KEY}-c' }))`);
+          // One key plain (2.0 and earlier), one encrypted in the page (2.0.3).
+          const { safeStorage } = require('electron');
+          const older = safeStorage.isEncryptionAvailable() ? `enc:v1:${safeStorage.encryptString(`${KEY}-c`).toString('base64')}` : `${KEY}-c`;
+          await js(`localStorage.setItem('omnichat.settings', JSON.stringify({ geminiKey: '${KEY}', customKey: '${older}', customBase: 'http://localhost:1/v1' }))`);
           check('old version stores the key as plain text', (await stored()).geminiKey === KEY);
         } else {
           const saved = await stored();
-          const sealed = String(saved.geminiKey).startsWith('enc:v1:') && !JSON.stringify(saved).includes(KEY);
-          if (!sealed && process.platform === 'linux') {
-            console.log('NOTE no keyring here: the key is kept as it was');
-            check(`${step} start: key kept without a keyring`, saved.geminiKey === KEY || saved);
-          } else {
-            check(`${step} start: keys are encrypted on disk`, sealed || saved);
-          }
-          check(`${step} start: the app reads them back`, String(await shown()) === `${KEY},${KEY}-c` || await shown());
+          check(`${step} start: the page keeps no key`, saved.geminiKey === 'omni-key:geminiKey' && saved.customKey === 'omni-key:customKey' && !JSON.stringify(saved).includes(KEY) || saved);
+          check(`${step} start: the page is not given the key`, String(await shown()) === 'omni-key:geminiKey,omni-key:customKey' || await shown());
+          const file = path.join(app.getPath('userData'), 'keys.json');
+          const { createKeys } = require(path.join(root, 'keys.js'));
+          const held = createKeys({ file });
+          check(`${step} start: the keys are still there`, held.all().geminiKey === KEY && held.all().customKey === `${KEY}-c` || Object.keys(held.all()));
+          const disk = fs.readFileSync(file, 'utf8');
+          if (disk.includes(KEY) && process.platform === 'linux') console.log('NOTE no keyring here: the keys file holds them as they were');
+          else check(`${step} start: keys are encrypted on disk`, !disk.includes(KEY));
+          const sent = (url) => held.headers(url, { Authorization: 'Bearer omni-key:customKey' }).Authorization;
+          check(`${step} start: a key goes only to its own address`, sent('http://localhost:1/v1/models') === `Bearer ${KEY}-c` && sent('https://example.com/v1') === undefined);
         }
         if (step === 'later') {
           // A key this computer cannot open survives saving the settings.

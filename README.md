@@ -103,6 +103,15 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - Code a model writes to a file is shown in the app first, with **Apply** and **Decline**
 - Closing the window offers **Minimize to tray** or **Quit**
 - Opens your workspace in VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA
+- Run Python, C, C++ and Java inside the app, from a reply, a saved file or the workspace panel
+- API keys are kept outside the app's page: it only holds a stand-in, and the key is added as a request leaves, only to that provider
+- Text and controls scale to your screen by themselves
+- **Run** asks whether to run inside OmniChat or in your own terminal
+- An up button glides back to your earlier prompt
+- Rename a file with the pen before saving it
+- Opening in your editor brings all the tabs you have open
+- Link an editor: files the model writes open there, and what you save there shows up in OmniChat
+- Workspace panel: find or create files, run them, or ask the model about one
 - Opens maximized, like a coding app
 - **Chat** and **Code** modes, switched in the title bar or with Ctrl+Shift+E. It starts in Chat, remembers your last one, and opening a project switches to Code. Code mode (the default) has a **workspace panel**: browse the folder's files, edit several in tabs, and open them in VS Code, Cursor, Windsurf, VSCodium or Zed
 - Chat font size, animation speed and reduced motion
@@ -159,7 +168,7 @@ The result is `dist/OmniChat.exe`. It is not code-signed, so Windows SmartScreen
 
 ### Signing in with Puter
 
-If the Puter window does not work, click **Window not working? Click here** under it (or **Sign in with browser** in Settings). Sign in on puter.com in your own browser and allow OmniChat.
+If the Puter window does not work, click **Sign in with browser** in Settings. Sign in on puter.com in your own browser and allow OmniChat.
 
 Puter.js uses a **User-Pays** model: the app has no API key of its own, and each person's usage counts against their own Puter account.
 

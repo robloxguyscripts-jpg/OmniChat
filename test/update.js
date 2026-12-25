@@ -121,7 +121,7 @@ async function main() {
   const saved = await again(`JSON.parse(localStorage.getItem('omnichat.settings')).geminiKey`);
   const shown = await again(`document.querySelector('#settingsBtn').click(); document.querySelector('#settingsForm').elements.geminiKey.value`);
   if (shown !== 'test-key-update') throw new Error('the key was lost in the update');
-  if (saved.startsWith('enc:v1:')) console.log('PASS key encrypted after the update');
+  if (saved === 'omni-key:geminiKey') console.log('PASS key encrypted after the update');
   else if (kind === 'mac') throw new Error('the key is still plain text');
   else console.log('PASS key kept (no keyring here)');
 }

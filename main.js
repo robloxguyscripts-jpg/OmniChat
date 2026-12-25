@@ -10,7 +10,7 @@ const { createAgent, stopAll, snapshot } = require('./agent');
 const { createRunner } = require('./runner');
 const { guard } = require('./webguard');
 const { createHash } = require('node:crypto');
-const vault = require('./vault');
+const { createKeys } = require('./keys');
 const selection = require('./selection');
 const { library } = require('./library');
 const { createLocalModels } = require('./local-models');
@@ -290,7 +290,6 @@ function createWindow() {
 
   contents.on('did-create-window', (child) => {
     popups.add(child);
-    contents.send('auth:popup');
     child.on('closed', () => {
       popups.delete(child);
       setTimeout(saveLogin, 1000);
@@ -335,6 +334,17 @@ function createWindow() {
   mainWindow.on('maximize', sendState);
   mainWindow.on('unmaximize', sendState);
   contents.on('did-finish-load', sendState);
+  // Text and controls are sized to the screen the window is on.
+  const rescale = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const bounds = mainWindow.getBounds();
+    const factor = windowSize.zoom(screen.getDisplayMatching(bounds).workArea, bounds.width);
+    if (Math.abs(contents.getZoomFactor() - factor) > 0.01) contents.setZoomFactor(factor);
+  };
+  contents.on('did-finish-load', rescale);
+  for (const change of ['resize', 'moved', 'maximize', 'unmaximize']) mainWindow.on(change, rescale);
+  screen.on('display-metrics-changed', rescale);
+  mainWindow.on('closed', () => screen.removeListener('display-metrics-changed', rescale));
   mainWindow.on('close', (event) => {
     saveLogin();
     if (quitting || !tray || onClose === 'quit') return;
@@ -421,6 +431,11 @@ handleWindowControl('file:answer', (_win, id, yes) => {
 // Anything else is asked in its own window, as is everything while the app is out of sight.
 const askForTool = (details) => (details.code && mainWindow?.isVisible() && !mainWindow.isMinimized() ? propose(details) : askUser(details));
 handleWindowControl('app:version', () => app.getVersion());
+// Readable keys leave only for a backup the user has just approved.
+handleWindowControl('keys:export', async () => (await askUser({
+  title: 'Put your API keys in the backup?', text: 'They are saved in the file as readable text. Anyone who has the file can use them.',
+  risk: { level: 'high', reason: 'Readable API keys' }
+}) ? getKeys().all() : null));
 handleWindowControl('auth:browser', () => signInWithBrowser());
 
 let localModels = null;
@@ -454,11 +469,24 @@ handleWindowControl('app:notify', (win, title, body) => {
   note.show();
 });
 
-// Key encryption for the app's own page. Answered in step, as saving is.
-for (const [channel, action] of [['vault:seal', vault.seal], ['vault:open', vault.open]]) {
-  ipcMain.on(channel, (event, value) => {
-    const own = !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame;
-    event.returnValue = own ? action(String(value)) : null;
+// API keys stay in this process. Answered in step, as saving settings is.
+let keys = null;
+const getKeys = () => (keys ||= createKeys({ file: path.join(app.getPath('userData'), 'keys.json') }));
+ipcMain.on('keys:set', (event, name, value, base) => {
+  const own = !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame;
+  try {
+    event.returnValue = own ? getKeys().set(String(name), String(value), String(base || '')) : null;
+  } catch (error) {
+    console.warn(error.message);
+    event.returnValue = null;
+  }
+});
+
+// Puts the keys into the app's own requests as they leave.
+function addKeys() {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, done) => {
+    const own = !!mainWindow && details.webContentsId === mainWindow.webContents.id && !details.frame?.parent;
+    done({ requestHeaders: own ? getKeys().headers(details.url, details.requestHeaders) : details.requestHeaders });
   });
 }
 
@@ -558,7 +586,29 @@ const inWorkspace = (action) => (_win, ...args) => {
     return { error: error.message };
   }
 };
-handleWindowControl('files:list', inWorkspace((root) => workspace.list(root)));
+// The open panel follows changes made outside, such as by the linked editor.
+let watcher = null;
+let watched = '';
+let changedTimer = 0;
+function watchWorkspace(root) {
+  if (watched === root) return;
+  watcher?.close();
+  try {
+    watcher = fs.watch(root, { recursive: true }, () => {
+      clearTimeout(changedTimer);
+      changedTimer = setTimeout(() => mainWindow?.webContents.send('files:changed'), 300);
+    });
+    watcher.on('error', () => {});
+    watched = root;
+  } catch (error) {
+    console.warn(error.message);
+  }
+}
+handleWindowControl('files:list', inWorkspace((root) => {
+  const found = workspace.list(root);
+  watchWorkspace(root);
+  return found;
+}));
 handleWindowControl('files:read', inWorkspace((root, name) => workspace.read(root, name)));
 handleWindowControl('files:write', inWorkspace((root, name, text, changed) => workspace.write(root, name, text, changed,
   // The replaced file is kept, as for the model's own changes.
@@ -575,9 +625,8 @@ handleWindowControl('agent:call', (_win, name, args) => getAgent().call(String(n
 let runner = null;
 const getRunner = () => (runner ||= createRunner({ dir: path.join(app.getPath('userData'), 'toolchains'), fetcher: (url, options) => net.fetch(url, options) }));
 const allowedCode = new Set();
-handleWindowControl('code:run', async (_win, request) => {
-  const lang = String(request?.lang);
-  const code = String(request?.code);
+// Why the code may not run, or nothing when it may.
+async function refusal(lang, code) {
   const asked = stops.code;
   const stopped = { ok: false, output: 'Stopped.' };
   const state = await getRunner().status(lang);
@@ -589,7 +638,40 @@ handleWindowControl('code:run', async (_win, request) => {
     if (!await askUser({ title: 'Run this code', text: code, risk: { level: 'medium', reason: 'Runs on your computer, not in a sandbox' } }, 'code')) return asked === stops.code ? { ok: false, output: 'Not run.' } : stopped;
     allowedCode.add(key);
   }
-  if (asked !== stops.code) return stopped;
+  return asked !== stops.code ? stopped : null;
+}
+
+// The same question is asked before running in a terminal outside the app.
+handleWindowControl('code:external', async (_win, request) => {
+  const lang = String(request?.lang);
+  const code = String(request?.code);
+  const refused = await refusal(lang, code);
+  if (refused) return refused.missing ? { ok: false, output: `${refused.label} is not installed. Use Run inside OmniChat to download it.` } : refused;
+  const result = await getRunner().external(lang, code);
+  if (!result.ok) return result;
+  const failure = await openTerminal(result.script);
+  return failure ? { ok: false, output: failure } : { ok: true };
+});
+
+async function openTerminal(script) {
+  // Windows and macOS open a .cmd or .command file in a terminal by themselves.
+  if (!isLinux) return shell.openPath(script);
+  for (const [name, ...args] of [['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['konsole', '-e'], ['xfce4-terminal', '-x'], ['xterm', '-e']]) {
+    const started = await new Promise((resolve) => {
+      const child = require('node:child_process').spawn(name, [...args, script], { detached: true, stdio: 'ignore' });
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => { child.unref(); resolve(true); });
+    });
+    if (started) return '';
+  }
+  return 'No terminal program was found.';
+}
+
+handleWindowControl('code:run', async (_win, request) => {
+  const lang = String(request?.lang);
+  const code = String(request?.code);
+  const refused = await refusal(lang, code);
+  if (refused) return refused;
   // Shown as it arrives; a program printing without end is cut off.
   let sent = 0;
   const onData = (text) => {
@@ -686,6 +768,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     restrictPermissions();
+    addKeys();
     // macOS takes its Dock icon from the app bundle, which a source run lacks.
     if (isMac && !app.isPackaged) app.dock.setIcon(ICON);
     createWindow();
@@ -723,6 +806,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
     agent?.close();
+    watcher?.close();
     localModels?.stop();
     tray?.destroy();
     if (process.env.PORTABLE_EXECUTABLE_FILE) fs.rmSync(runningNote(), { force: true });

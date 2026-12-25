@@ -14,17 +14,18 @@ contextBridge.exposeInMainWorld('omni', {
     read: (name) => ipcRenderer.invoke('files:read', name),
     write: (name, text, changed) => ipcRenderer.invoke('files:write', name, text, changed),
     editors: () => ipcRenderer.invoke('files:editors'),
-    openIn: (editor, name) => ipcRenderer.invoke('files:open', editor, name)
+    openIn: (editor, name) => ipcRenderer.invoke('files:open', editor, name),
+    onChange: (listener) => ipcRenderer.on('files:changed', () => listener())
   },
   configure: (options) => ipcRenderer.invoke('app:configure', options),
   signInWithBrowser: () => ipcRenderer.invoke('auth:browser'),
-  onAuthPopup: (callback) => { ipcRenderer.on('auth:popup', () => callback()); },
-  vault: {
-    seal: (text) => ipcRenderer.sendSync('vault:seal', text),
-    open: (value) => ipcRenderer.sendSync('vault:open', value)
+  keys: {
+    set: (name, value, base) => ipcRenderer.sendSync('keys:set', name, value, base),
+    export: () => ipcRenderer.invoke('keys:export')
   },
   code: {
     run: (lang, code) => ipcRenderer.invoke('code:run', { lang, code }),
+    external: (lang, code) => ipcRenderer.invoke('code:external', { lang, code }),
     download: (lang) => ipcRenderer.invoke('code:download', lang),
     stop: () => ipcRenderer.invoke('code:stop'),
     input: (text) => ipcRenderer.invoke('code:input', text),

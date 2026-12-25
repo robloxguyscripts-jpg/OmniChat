@@ -69,6 +69,7 @@ export const DEFAULT_PREFS = {
   hotkey: true,
   keepInTray: false,
   onClose: '',
+  linkedEditor: '',
   autoUpdateCheck: true,
   askHotkey: true,
   project: '',
@@ -88,39 +89,39 @@ export const loadProjects = () => {
   return Array.isArray(projects) ? projects : [];
 };
 export const saveProjects = (projects) => write(KEYS.projects, projects);
-// API keys are encrypted on disk (see vault.js) and plain only in memory.
+// API keys are kept by the main process (see keys.js). The page holds only a
+// stand-in for each, both here and in memory.
 const SECRETS = ['geminiKey', 'openrouterKey', 'groqKey', 'customKey'];
-// Keys that could not be decrypted are kept as stored, never overwritten.
+// Older encrypted keys that cannot be opened yet are kept as stored.
 const locked = {};
 export const lockedKeys = () => Object.keys(locked);
 
 export function loadSettings() {
   const settings = { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) };
-  let plain = false;
-  for (const name of SECRETS) {
-    const value = String(settings[name] || '');
-    if (value.startsWith('enc:v1:')) {
-      const opened = window.omni?.vault?.open(value);
-      if (typeof opened !== 'string') locked[name] = value;
-      settings[name] = opened || '';
-    } else if (value) {
-      plain = true;
-    }
-  }
-  // Keys left in plain text by an older version are encrypted right away.
-  if (plain) saveSettings(settings);
+  // Keys left in this storage by an older version, plain or encrypted, are
+  // handed over and replaced by their stand-ins right away.
+  if (SECRETS.some((name) => settings[name])) saveSettings(settings);
   return settings;
 }
 
 export function saveSettings(settings) {
   const stored = { ...settings };
   for (const name of SECRETS) {
-    if (stored[name]) {
-      stored[name] = window.omni?.vault?.seal(stored[name]) || stored[name];
-      delete locked[name];
-    } else if (locked[name]) {
+    const value = String(stored[name] || '');
+    if (!value && locked[name]) {
       stored[name] = locked[name];
+      continue;
     }
+    const kept = window.omni?.keys?.set(name, value, settings.customBase);
+    if (typeof kept !== 'string') continue; // could not be handed over: left as it is
+    if (kept.startsWith('enc:v1:')) {
+      locked[name] = kept;
+      settings[name] = '';
+    } else {
+      delete locked[name];
+      settings[name] = kept;
+    }
+    stored[name] = kept;
   }
   return write(KEYS.settings, stored);
 }
