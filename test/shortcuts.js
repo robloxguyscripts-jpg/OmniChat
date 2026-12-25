@@ -14,7 +14,7 @@ function check(name, ok) {
 }
 
 app.whenReady().then(() => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-shortcut-'));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'omni-shortcut-')));
   try {
     const folder = (name) => {
       const made = path.join(root, name);
