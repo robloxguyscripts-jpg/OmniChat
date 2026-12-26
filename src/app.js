@@ -743,6 +743,10 @@ async function run(chat, reply, entry, { only, background } = {}) {
           persistSoon();
           if (!frame) frame = requestAnimationFrame(reveal);
         }
+      }).catch((error) => {
+        // Stopped by the app for repeating itself: what it said once stands.
+        if (halt.signal.aborted && !signal.aborted) return { cut: false };
+        throw error;
       });
       let call = next || (tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null);
       if (!next) {

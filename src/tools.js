@@ -238,8 +238,10 @@ export function runaway(text) {
     const unit = end.slice(-size);
     const times = size < 40 ? Math.ceil(240 / size) : 4;
     if (end.length < size * times || !/\p{L}{2}/u.test(unit) || !end.endsWith(unit.repeat(times))) continue;
+    // What was found may itself be the same words twice over.
+    const one = /^([\s\S]+?)\1+$/.exec(unit)?.[1] || unit;
     let kept = text;
-    while (kept.endsWith(unit + unit)) kept = kept.slice(0, -size);
+    while (kept.endsWith(one + one)) kept = kept.slice(0, -one.length);
     return kept;
   }
   return null;

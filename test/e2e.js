@@ -335,6 +335,18 @@ async function run(win) {
   await wait(3000);
   const circles = await js(`return [window.localCalls,$$('.message.assistant').at(-1).querySelectorAll('.tool-step').length,$('#sendBtn').title]`);
   check('a local model going round in circles is stopped', circles[0] === 3 && circles[1] === 1 || circles);
+  // One that keeps writing the same words is stopped, without an error.
+  await js(`window.fetch=(u,o)=>{u=String(u);
+    if(u.includes('/api/tags'))return Promise.resolve(new Response('{"models":[{"name":"llama3.2:latest"}]}'));
+    if(u.includes('/api/chat')){if(JSON.parse(o.body).stream===false)return Promise.resolve(new Response('{"message":{"content":"{\\\\"route\\\\":\\\\"answer\\\\"}"}}'));
+      const line=JSON.stringify({message:{content:'The sentence is here. '},done:false})+'\\n';
+      return Promise.resolve(new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(line.repeat(40)));o.signal.addEventListener('abort',()=>c.error(o.signal.reason));}})));}
+    return window.realFetch(u,o);};
+    $('#newChatBtn').click();`);
+  await send('say something nice');
+  await wait(2000);
+  const stopped = await js(`return $$('.message.assistant').at(-1).innerText`);
+  check('a local model repeating its words is stopped cleanly', stopped.split('The sentence is here.').length === 2 && !/abort|Regenerate to|error/i.test(stopped) || stopped);
   await js(`window.fetch=window.realFetch;$('#modelPill').click();await wait(800);[...$$('#modelMenu button')].find((b)=>b.textContent.includes(${JSON.stringify(usual)})).click();await wait(400);$('#newChatBtn').click();`);
   check('repeated words are cut and an obvious question is searched at once', await js(`const {runaway,searchFirst}=await import('/src/tools.js');
     const web=[{name:'web_search'},{name:'web_fetch'}];
