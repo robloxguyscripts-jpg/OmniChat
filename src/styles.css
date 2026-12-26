@@ -189,10 +189,11 @@ kbd {
 .spotify-text b { font-size: 12.5px; font-weight: 600; }
 .spotify-text span { font-size: 11.5px; color: var(--muted); }
 .spotify-text.change { animation: rise-in calc(0.4s * var(--t)) var(--spring) backwards; }
-.spotify-top em { flex: none; display: flex; align-items: center; gap: 2px; height: 14px; opacity: 0; transition: opacity calc(0.3s * var(--t)); }
+.spotify-top em { flex: none; display: flex; align-items: flex-end; gap: var(--space, 3px); height: var(--tall, 20px); contain: layout; opacity: 0; transition: opacity calc(0.3s * var(--t)); }
 .spotify.playing em { opacity: 1; }
-.spotify-top s { width: 2.5px; height: 100%; border-radius: 2px; background: var(--accent); scale: 1 0.3; }
-.spotify.playing em s { animation: spotify-bar calc(0.9s * var(--t)) var(--ease) infinite alternate; }
+/* Square ends: at some screen scales round ones leave a stray dot beside the line. */
+.spotify-top s { flex: none; width: var(--hair, 3px); height: 100%; transform-origin: bottom; background: var(--accent); scale: 1 0.3; }
+.spotify.playing:not(.live) em s { animation: spotify-bar calc(0.9s * var(--t)) var(--ease) infinite alternate; }
 .spotify-top s:nth-child(2) { animation-delay: calc(-0.4s * var(--t)) !important; }
 .spotify-top s:nth-child(3) { animation-delay: calc(-0.7s * var(--t)) !important; }
 @keyframes spotify-bar { from { scale: 1 0.25; } to { scale: 1 1; } }

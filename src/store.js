@@ -28,6 +28,10 @@ function write(key, value) {
 }
 
 export const DEFAULT_SETTINGS = {
+  anthropicKey: '',
+  anthropicModels: 'claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5',
+  openaiKey: '',
+  openaiModels: 'gpt-6.2-sol, gpt-6-luna',
   geminiKey: '',
   geminiModels: 'gemini-3.5-flash-lite, gemini-3.8-flash',
   openrouterKey: '',
@@ -71,6 +75,7 @@ export const DEFAULT_PREFS = {
   onClose: '',
   linkedEditor: '',
   spotify: true, // the player in the sidebar, on Windows and macOS
+  spotifyBeat: true, // its lines follow the computer's sound
   uiSize: 'auto',
   uiScale: 1,
   keyringAsked: false,
@@ -95,7 +100,7 @@ export const loadProjects = () => {
 export const saveProjects = (projects) => write(KEYS.projects, projects);
 // API keys are kept by the main process (see keys.js). The page holds only a
 // stand-in for each, both here and in memory.
-const SECRETS = ['geminiKey', 'openrouterKey', 'groqKey', 'customKey'];
+const SECRETS = ['anthropicKey', 'openaiKey', 'geminiKey', 'openrouterKey', 'groqKey', 'customKey'];
 // Older encrypted keys that cannot be opened yet are kept as stored.
 const locked = {};
 export const lockedKeys = () => Object.keys(locked);

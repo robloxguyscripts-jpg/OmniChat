@@ -45,6 +45,7 @@ const ROUTES = {
   '/src/whats-new.js': 'src/whats-new.js',
   '/src/workspace.js': 'src/workspace.js',
   '/src/spotify.js': 'src/spotify.js',
+  '/src/beat.js': 'src/beat.js',
   '/src/puter-bridge.js': 'src/puter-bridge.js',
   '/src/markdown.js': 'src/markdown.js',
   '/src/store.js': 'src/store.js',
@@ -387,6 +388,8 @@ function restrictPermissions() {
   const own = (wc) => !!mainWindow && wc === mainWindow.webContents;
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (!own(wc)) return callback(false);
+    // Hearing the computer for the Spotify player; allowListening decides what is given.
+    if (permission === 'display-capture') return callback(details.isMainFrame && Date.now() < listenUntil);
     if (permission === 'media') {
       const audioOnly = !details.mediaTypes?.includes('video');
       // macOS has its own microphone prompt, which has to be asked for.
@@ -394,6 +397,19 @@ function restrictPermissions() {
       return callback(audioOnly);
     }
     callback(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+  });
+  allowListening();
+}
+
+// The player's lines follow the computer's sound. Only the app's own page gets
+// it, only just after asking, and never a picture of the screen: the picture
+// that has to come along is of the page itself.
+let listenUntil = 0;
+function allowListening() {
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const mine = mainWindow && request.frame === mainWindow.webContents.mainFrame && Date.now() < listenUntil;
+    listenUntil = 0;
+    callback(mine ? { video: request.frame, audio: 'loopback' } : {});
   });
 }
 
@@ -447,6 +463,11 @@ handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('spotify:state', () => spotify.state());
 handleWindowControl('spotify:control', (_win, action, seconds) => spotify.control(String(action), seconds));
 handleWindowControl('spotify:cover', () => spotify.cover());
+handleWindowControl('spotify:listen', () => {
+  if (process.platform === 'linux') return false;
+  listenUntil = Date.now() + 5000;
+  return true;
+});
 handleWindowControl('window:size', (_window, size, scale) => {
   sizing = { size: String(size), scale: Number(scale) };
   resize();
@@ -517,6 +538,10 @@ function addKeys() {
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, done) => {
     const own = !!mainWindow && details.webContentsId === mainWindow.webContents.id && !details.frame?.parent;
     done({ requestHeaders: own ? getKeys().headers(details.url, details.requestHeaders) : details.requestHeaders });
+  });
+  session.defaultSession.webRequest.onHeadersReceived({ urls: ['https://*/*'] }, (details, done) => {
+    const own = !!mainWindow && details.webContentsId === mainWindow.webContents.id && !details.frame?.parent;
+    done(own ? { responseHeaders: getKeys().readable(details.url, details.responseHeaders, ORIGIN) } : {});
   });
 }
 

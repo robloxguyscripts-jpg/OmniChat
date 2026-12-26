@@ -12,6 +12,7 @@ const ALSO = { htm: 'html', cc: 'run' };
 let kind = 'html';
 let asking = null; // the Apply or Decline question on show
 let notify = () => {};
+let mend = null; // sends a failed program back to the model
 
 // Run opens a terminal window, as running a program normally does. The Canvas
 // is where its raw output can be seen instead.
@@ -23,7 +24,8 @@ export async function runInWindow(code, lang) {
   // It did not compile: the Canvas shows why.
   if (result?.failed) {
     openCanvas(code, lang);
-    return show(result.output);
+    show(result.output);
+    return offerFix(result);
   }
   notify(result?.output || 'Running code needs the desktop app.');
 }
@@ -89,7 +91,7 @@ function runView() {
   const view = document.createElement('div');
   view.className = 'run';
   view.innerHTML = `<div class="run-bar"><button class="btn primary" data-run>${button('play', 'Run')}</button>
-    <button class="btn" data-get hidden></button><span class="run-note">Runs on this computer.</span></div>
+    <button class="btn" data-get hidden></button><button class="btn" data-fix hidden>${button('wrench', 'Ask the AI to fix it')}</button><span class="run-note">Runs on this computer.</span></div>
     <pre class="run-out"></pre>
     <form class="run-input" hidden><i class="ph ph-caret-right"></i><input type="text" placeholder="Type input for the program, then press Enter" spellcheck="false" autocomplete="off">
     <button class="icon-btn" title="Send"><i class="ph ph-paper-plane-right"></i></button><button type="button" class="icon-btn" data-end title="End input"><i class="ph ph-sign-out"></i></button></form>`;
@@ -104,6 +106,7 @@ function runView() {
   view.querySelector('[data-end]').addEventListener('click', () => window.omni.code.endInput());
   view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : runCode()));
   view.querySelector('[data-get]').addEventListener('click', download);
+  view.querySelector('[data-fix]').addEventListener('click', () => mend?.({ ...failure, language, code: $('#canvasCode').value }));
   return view;
 }
 
@@ -114,6 +117,13 @@ function setBusy(value, text) {
   const input = $('#canvasStage .run-input');
   if (input) input.hidden = !value;
   if (text !== undefined) show(text);
+}
+
+let failure = null;
+function offerFix(result) {
+  failure = result && !result.ok && !result.missing && result.output ? result : null;
+  const fix = $('#canvasStage [data-fix]');
+  if (fix) fix.hidden = !failure || !mend;
 }
 
 let live = false; // output has started to arrive
@@ -137,6 +147,7 @@ async function runCode() {
   const view = $('#canvasStage .run');
   const mine = ++job;
   live = false;
+  offerFix(null);
   setBusy(true, /^c/.test(language) ? 'Compiling and running. The first build can take a few minutes.' : 'Running...');
   const result = await window.omni.code.run(language, $('#canvasCode').value).catch((error) => ({ ok: false, output: error.message }));
   if (mine !== job) return;
@@ -144,6 +155,8 @@ async function runCode() {
   get.hidden = !result.missing;
   if (result.missing) get.innerHTML = button('download-simple', `Download ${result.label}`);
   setBusy(false, result.missing ? `${result.label} is not installed. The download is ${result.size}, is checked against its SHA-256 and is kept for next time.` : result.output);
+  // A refusal or a Stop is not something to mend.
+  if (!/^The user did not|^Stopped/i.test(result.output || '')) offerFix(result);
 }
 
 async function download() {
@@ -221,8 +234,9 @@ export function openCanvas(code, lang, run = false, ask = null) {
   if (run && kind === 'run') runCode();
 }
 
-export function initCanvas(prefs, savePrefs, copyText, toast) {
+export function initCanvas(prefs, savePrefs, copyText, toast, fix) {
   notify = toast;
+  mend = fix;
   $('#canvasRename').addEventListener('click', () => {
     const field = $('#canvasName');
     $('#canvasRename').hidden = true;

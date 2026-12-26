@@ -190,4 +190,4 @@ function createSpotify({ platform = process.platform, exec = run, start = spawn,
   return { state: () => look(), control: look, cover, stop };
 }
 
-module.exports = { createSpotify, parseMac };
+module.exports = { createSpotify, parseMac, MAC_SCRIPTS: [MAC_STATE, MAC_COVER, 'tell application "Spotify" to set player position to 5', ...Object.values(MAC_ACTIONS).map((action) => `tell application "Spotify" to ${action}`)] };

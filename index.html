@@ -186,7 +186,7 @@
         <button type="button" class="icon-btn" id="settingsClose" title="Close"><i class="ph ph-x"></i></button>
       </div>
       <div class="modal-tabs"><div class="segmented" id="keyTabs" role="tablist"><span class="thumb"></span>
-        <button type="button" class="active" data-tab="gemini">Gemini</button><button type="button" data-tab="openrouter">OpenRouter</button><button type="button" data-tab="groq">Groq</button><button type="button" data-tab="custom">Custom</button><button type="button" data-tab="ollama">Ollama</button>
+        <button type="button" class="active" data-tab="gemini">Gemini</button><button type="button" data-tab="anthropic">Claude</button><button type="button" data-tab="openai">OpenAI</button><button type="button" data-tab="openrouter">OpenRouter</button><button type="button" data-tab="groq">Groq</button><button type="button" data-tab="custom">Custom</button><button type="button" data-tab="ollama">Ollama</button>
       </div></div>
       <div class="modal-body">
         <fieldset data-tab="gemini">
@@ -195,6 +195,22 @@
           <label>Model IDs, comma separated<input type="text" name="geminiModels" spellcheck="false"></label>
           <div class="key-check" data-provider="gemini"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
           <div class="model-chips" data-chips="gemini" hidden></div>
+        </fieldset>
+        <fieldset data-tab="anthropic" hidden>
+          <legend>Claude, by Anthropic</legend>
+          <label>API key<input type="password" name="anthropicKey"></label>
+          <label>Model IDs, comma separated<input type="text" name="anthropicModels" spellcheck="false"></label>
+          <p class="tool-note">Uses paid credit from your Anthropic Console account. A Claude subscription is separate.</p>
+          <div class="key-check" data-provider="anthropic"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
+          <div class="model-chips" data-chips="anthropic" hidden></div>
+        </fieldset>
+        <fieldset data-tab="openai" hidden>
+          <legend>OpenAI</legend>
+          <label>API key<input type="password" name="openaiKey"></label>
+          <label>Model IDs, comma separated<input type="text" name="openaiModels" spellcheck="false"></label>
+          <p class="tool-note">Uses paid credit from your OpenAI platform account. A ChatGPT subscription is separate.</p>
+          <div class="key-check" data-provider="openai"><button type="button" class="btn"><i class="ph ph-arrows-clockwise"></i> Check key and load models</button><span role="status"></span></div>
+          <div class="model-chips" data-chips="openai" hidden></div>
         </fieldset>
         <fieldset data-tab="openrouter" hidden>
           <legend>OpenRouter</legend>

@@ -405,6 +405,27 @@ async function run(win) {
     [music.cover, music.title] = ['', 'Fourth song'];
     await wait(5000);
     check('and one without a cover gets the logo back', await js(`return !$('.spotify-cover img')`));
+    // The lines follow sound: a bass note switched on and off twice a second.
+    check('each line follows its own part of the sound', await js(`const {createMeter}=await import('/src/beat.js');
+      const tone=(from,to)=>Uint8Array.from({length:512},(_,i)=>i*46.875>=from&&i*46.875<=to?200:0);const quiet=new Uint8Array(512);
+      return [[40,200],[300,2200],[4500,13000]].every(([a,b],line)=>{const m=createMeter();let up,down;
+        for(let beat=0;beat<6;beat++){for(let i=0;i<8;i++)up=m(tone(a,b),48000,16);for(let i=0;i<30;i++)down=m(quiet,48000,16);}
+        return up[line]>0.8 && down[line]<0.1 && up.every((v,i)=>i===line||v<0.1);})`) === true);
+    music.playing = true;
+    await wait(2000);
+    const lines = await js(`const frames=window.requestAnimationFrame;window.requestAnimationFrame=(f)=>setTimeout(()=>f(performance.now()),16); // a hidden window gets hardly any
+      const c=new AudioContext(),o=c.createOscillator(),g=c.createGain(),out=c.createMediaStreamDestination();o.frequency.value=90;o.connect(g).connect(out);o.start();
+      window.beatOn=false;g.gain.value=0;const flip=setInterval(()=>{window.beatOn=!window.beatOn;g.gain.setValueAtTime(window.beatOn?0.6:0,c.currentTime)},300);
+      const real=navigator.mediaDevices.getDisplayMedia;let asked=0;navigator.mediaDevices.getDisplayMedia=async()=>{asked++;return out.stream.clone()};
+      const sw=async(on)=>{const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(200);const b=$('[data-pref="spotifyBeat"]');if(b.checked!==on)b.click();$('#toolClose').click();};
+      await sw(false);await wait(1800);const off=!$('.spotify').classList.contains('live');await sw(true);await wait(1500);
+      const on=[],rest=[];for(let i=0;i<60;i++){await wait(40);const h=$('.spotify em s').offsetHeight/$('.spotify em').offsetHeight;(window.beatOn?on:rest).push(h);}
+      const high=$$('.spotify em s')[2].offsetHeight/$('.spotify em').offsetHeight;const live=$('.spotify').classList.contains('live');
+      await sw(false);await wait(1900);const after=$('.spotify').classList.contains('live');clearInterval(flip);navigator.mediaDevices.getDisplayMedia=real;window.requestAnimationFrame=frames;const ran=c.currentTime>1;c.close();
+      const mean=(l)=>l.reduce((a,b)=>a+b,0)/l.length;return {ran,off,live,after,asked,hidden:document.hidden,on:mean(on),rest:mean(rest),high}`);
+    if (!lines.ran) console.log('SKIP the lines with live sound: no audio clock here');
+    else check('the lines move with the beat, and stop when turned off', lines.off && lines.live && !lines.after && lines.asked === 1 && lines.on - lines.rest > 0.15 && lines.high < 0.3 || lines);
+    check('no other page part can listen to the computer', await js(`return navigator.mediaDevices.getDisplayMedia({video:true,audio:true}).then((s)=>{s.getTracks().forEach((t)=>t.stop());return 'allowed'},()=>true)`));
     check('it can be turned off and on', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const c=$('[data-pref="spotify"]');c.click();await wait(900);const off=!$('.spotify').classList.contains('open');c.click();await wait(900);$('#toolClose').click();return off && $('.spotify').classList.contains('open')`));
     music.running = false;
     await wait(2500);

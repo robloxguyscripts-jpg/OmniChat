@@ -85,6 +85,45 @@ function javaClass(code) {
   return { file, name: space ? `${space}.${file}` : file };
 }
 
+// The full path of a program found through PATH, or its name when it is not.
+function locate(command) {
+  if (path.isAbsolute(command)) return command;
+  return String(process.env.PATH || '').split(path.delimiter).filter(Boolean)
+    .map((folder) => path.join(folder.replace(/^"|"$/g, ''), `${command}${EXE}`)).find((file) => fs.existsSync(file)) || command;
+}
+
+// The same settings with a folder looked in first. Windows may call it "Path".
+function lookFirst(env, folder) {
+  const name = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') || 'PATH';
+  return { ...env, [name]: [folder, env[name]].filter(Boolean).join(path.delimiter) };
+}
+
+const COMES_WITH = { python: 'Python', c: 'C', cpp: 'C++', java: 'Java' };
+// Says in plain words that a program wants a library this computer lacks.
+function lacking(lang, output) {
+  const name = { python: /No module named '([\w.]+)'/, c: /fatal error: '?([\w./+-]+)'?(?::| file) (?:No such file|not found)/, java: /error: package ([\w.]+) does not exist/ }[lang === 'cpp' ? 'c' : lang]?.exec(output)?.[1];
+  if (!name) return null;
+  const library = lang === 'java' ? name : name.split(/[./]/)[0];
+  return { library, note: `This program needs "${library}", which does not come with ${COMES_WITH[lang]} and is not installed on this computer.` };
+}
+
+// Lists what a Python program imports that is not here. Imports inside "try"
+// are left out, since those programs manage without them.
+const IMPORTS = `import ast, sys, importlib.util
+sys.path.insert(0, sys.argv[2])
+try: tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+except Exception: sys.exit()
+tried = {id(n) for t in ast.walk(tree) if isinstance(t, ast.Try) for n in ast.walk(t)}
+for n in ast.walk(tree):
+    if id(n) in tried: continue
+    names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.module and not n.level else []
+    for name in names:
+        top = name.split(".")[0]
+        try: found = importlib.util.find_spec(top)
+        except Exception: found = True
+        if not found: print("No module named '%s'" % top); sys.exit()
+`;
+
 function createRunner({ dir, fetcher, system = true, bundled = '' }) {
   const works = (command, args) => exec(command, args, { timeout: 20000 }).then((r) => (r.code === 0 ? r : null), () => null);
 
@@ -94,14 +133,23 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
     if (!system) return null;
     if (lang === 'python') {
       for (const [command, ...args] of WIN ? [['py', '-3'], ['python'], ['python3']] : [['python3'], ['python']]) {
-        if (/Python 3/.test((await works(command, [...args, '--version']))?.output || '')) return { command, args };
+        // The real program is asked for and used from then on. Windows' "py" only
+        // passes on what it is given, and a quoted "-3" in a script reaches
+        // Python itself: "Unknown option: -3".
+        const answer = (await works(command, [...args, '-X', 'utf8', '-c', 'import sys; print(sys.version_info[0], sys.executable)']))?.output || '';
+        const real = /^3 (.+)$/m.exec(answer)?.[1].trim();
+        if (real && fs.existsSync(real)) return { command: real, args: [] };
       }
       return null;
     }
     if (lang === 'java') {
       if (MAC && !(await works('/usr/libexec/java_home', []))) return null;
       const found = await works('javac', ['-version']);
-      return Number(/javac (\d+)/.exec(found?.output || '')?.[1]) >= 11 ? { command: 'java', args: [] } : null;
+      if (!(Number(/javac (\d+)/.exec(found?.output || '')?.[1]) >= 11)) return null;
+      // The java beside that compiler: another one first on PATH may be older and
+      // refuse what was compiled.
+      const beside = path.join(path.dirname(locate('javac')), `java${EXE}`);
+      return { command: path.isAbsolute(beside) && fs.existsSync(beside) ? beside : 'java', args: [] };
     }
     if (!MAC || await works('xcode-select', ['-p'])) {
       for (const command of lang === 'cpp' ? ['g++', 'clang++'] : ['gcc', 'clang']) {
@@ -219,10 +267,14 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
       // Output is not held back, so a prompt shows before the program waits.
       const helper = lang === 'cpp' ? 'omni_live.cpp' : 'omni_live.c';
       fs.writeFileSync(path.join(work, helper), '#include <stdio.h>\n__attribute__((constructor)) static void omni_live(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n');
-      const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, helper, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : [])];
+      const flags = [lang === 'cpp' ? '-std=c++17' : '-std=c11', name, helper, '-o', program, ...(lang === 'c' && !WIN ? ['-lm'] : []),
+        // Windows' own drawing, sound and network parts, so its programs link.
+        ...(WIN ? ['-lgdi32', '-luser32', '-lcomdlg32', '-lwinmm', '-lws2_32'] : [])];
       // The first Zig build also builds its libraries, which takes a while.
       const built = await exec(found.command, [...found.args, ...flags], { ...options, timeout: 300000 });
-      return built.code === 0 ? { command: program, args: [] } : { error: built.output || 'It did not compile.' };
+      // On Windows the program may need library files that sit beside its compiler.
+      const compiler = locate(found.command);
+      return built.code === 0 ? { command: program, args: [], ...(WIN && path.isAbsolute(compiler) ? { beside: path.dirname(compiler) } : {}) } : { error: built.output || 'It did not compile.' };
     }
     if (lang === 'java') {
       const main = javaClass(code);
@@ -247,23 +299,30 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-open-'));
     const built = file && lang === 'python' ? { command: found.command, args: [...found.args, file] } : await prepare(lang, code, found, work, settings(work));
     const where = file ? path.dirname(file) : work;
-    if (built.error) return { ok: false, output: built.error };
-    // By its full path: a terminal can find a different "py" or "java" first,
-    // which then fails with "Unknown option: -3".
-    const named = (command) => (WIN && !path.isAbsolute(command)
-      ? String(process.env.PATH || '').split(path.delimiter).map((folder) => path.join(folder, `${command}.exe`)).find((file) => fs.existsSync(file)) || command
-      : command);
-    const words = [named(built.command), ...built.args];
+    if (built.error) return { ok: false, ...explained(lang, built.error) };
+    // Told here, since a window of its own cannot say what went wrong.
+    if (lang === 'python') {
+      const absent = await exec(found.command, [...found.args, '-c', IMPORTS, file || path.join(work, 'main.py'), where], { timeout: 15000 }).catch(() => null);
+      const told = absent && lacking(lang, absent.output);
+      if (told) return { ok: false, output: told.note, library: told.library };
+    }
+    // By its full path: a terminal can find a different one first.
+    const words = [locate(built.command), ...built.args];
     const script = path.join(work, WIN ? 'run.cmd' : MAC ? 'run.command' : 'run.sh');
     if (WIN) {
       const quote = (word) => `"${word.replace(/%/g, '%%')}"`;
-      fs.writeFileSync(script, ['@echo off', 'chcp 65001 >nul', 'set PYTHONIOENCODING=utf-8', `cd /d ${quote(where)}`, words.map(quote).join(' '), 'echo.', 'pause', ''].join('\r\n'));
+      fs.writeFileSync(script, ['@echo off', 'chcp 65001 >nul', 'set PYTHONIOENCODING=utf-8', ...(built.beside ? [`set "PATH=${built.beside.replace(/%/g, '%%')};%PATH%"`] : []), `cd /d ${quote(where)}`, words.map(quote).join(' '), 'echo.', 'pause', ''].join('\r\n'));
     } else {
       const quote = (word) => `'${word.replace(/'/g, "'\\''")}'`;
       fs.writeFileSync(script, ['#!/bin/sh', `cd ${quote(where)}`, words.map(quote).join(' '), "printf '\\nPress Enter to close'", 'read _', ''].join('\n'), { mode: 0o755 });
     }
     return { ok: true, script };
   }
+
+  const explained = (lang, output) => {
+    const told = lacking(lang, output);
+    return told ? { output: `${told.note}\n\n${output}`, library: told.library } : { output };
+  };
 
   async function run(language, code, { onData } = {}) {
     const lang = LANGUAGES[String(language).toLowerCase()];
@@ -276,10 +335,11 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
     const live = { ...options, stdio: ['pipe', 'pipe', 'pipe'], timeout: 600000, onData, onSpawn: (child) => { current = child; } };
     try {
       const built = await prepare(lang, code, found, work, options);
-      if (built.error) return { ok: false, output: built.error };
-      const result = await exec(built.command, built.args, live);
+      if (built.error) return { ok: false, ...explained(lang, built.error) };
+      const result = await exec(built.command, built.args, built.beside ? { ...live, env: lookFirst(live.env, built.beside) } : live);
       const ended = result.code === 0 ? '' : `\n[exit code ${result.code}]`;
-      return { ok: result.code === 0, output: `${result.output}${ended}`.trim() || '(no output)' };
+      const shown = `${result.output}${ended}`.trim() || '(no output)';
+      return { ok: result.code === 0, ...(result.code === 0 ? { output: shown } : explained(lang, shown)) };
     } catch (error) {
       return { ok: false, output: error.message };
     } finally {

@@ -1,3 +1,5 @@
+import { parseLoose } from './tools.js';
+
 const FREE_MODELS = [
   ['claude-sonnet-5-6', 'Smart'],
   ['claude-haiku-5-5', 'Fast'],
@@ -9,6 +11,8 @@ const FREE_MODELS = [
 
 const PROVIDERS = {
   gemini: { label: 'Gemini' },
+  anthropic: { label: 'Claude', base: 'https://api.anthropic.com/v1' },
+  openai: { label: 'OpenAI', base: 'https://api.openai.com/v1' },
   openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1' },
   groq: { label: 'Groq', base: 'https://api.groq.com/openai/v1' },
   custom: { label: 'Custom' }
@@ -86,14 +90,14 @@ export function describeError(error) {
 const TIMEOUTS = { first: 60000, local: 180000, idle: 60000, whole: 120000 };
 const timeouts = () => ({ ...TIMEOUTS, ...window.OMNI_TIMEOUTS });
 
-function watchdog(signal, ms) {
+function watchdog(signal, ms, idle = timeouts().idle) {
   const controller = new AbortController();
   const stop = () => controller.abort();
   let timer = 0;
   let stalled = false;
   if (signal.aborted) stop();
   signal.addEventListener('abort', stop, { once: true });
-  const alive = (next = ms && timeouts().idle) => {
+  const alive = (next = ms && idle) => {
     clearTimeout(timer);
     if (next) timer = setTimeout(() => { stalled = true; stop(); }, next);
   };
@@ -145,14 +149,8 @@ function toOpenAI({ role, content, images }) {
 // The shape OpenAI, OpenRouter, Groq, Ollama and Puter take tools in.
 const asFunctions = (tools) => tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } }));
 
-const parseArgs = (value) => {
-  if (value && typeof value === 'object') return value;
-  try {
-    return JSON.parse(value || '{}');
-  } catch {
-    return {};
-  }
-};
+// Null when they are not JSON even after mending, so nothing runs without them.
+const parseArgs = (value) => (value && typeof value === 'object' ? value : parseLoose(value || '{}'));
 
 // Some providers reject a call the model made and quote it in the error.
 export function failedCall(error) {
@@ -161,15 +159,12 @@ export function failedCall(error) {
   const tagged = /<function=([\w.-]+)>?\s*(\{[\s\S]*\})/.exec(found);
   let call = tagged && { name: tagged[1], arguments: tagged[2] };
   if (!call) {
-    try {
-      const data = JSON.parse(found);
-      call = Array.isArray(data) ? data[0] : data;
-    } catch {
-      return null;
-    }
+    const data = parseLoose(found.replace(/^\s*<tool_call>|<\/tool_call>\s*$/g, ''));
+    call = Array.isArray(data) ? data[0] : data;
   }
   if (typeof call?.name !== 'string') return null;
-  return { name: call.name.replace(/^functions\./, ''), args: parseArgs(call.arguments ?? call.parameters) };
+  const args = parseArgs(call.arguments ?? call.parameters);
+  return args && { name: call.name.replace(/^functions\./, ''), args };
 }
 
 // Why a provider stopped when the reply did not fit.
@@ -333,15 +328,42 @@ async function streamOllama({ base, model, messages, signal, alive, whole, onTex
   if (!got) emptyReply('The model', reason);
 }
 
-async function streamOpenAI({ base, key, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
+// Groq says with every answer how many tokens are left this minute. Knowing
+// that, the next request waits just long enough instead of being refused.
+const paces = new Map();
+function notePace(id, response) {
+  const limit = Number(response.headers.get('x-ratelimit-limit-tokens'));
+  const left = response.headers.get('x-ratelimit-remaining-tokens');
+  if (limit > 0 && left !== null) paces.set(id, { limit, left: Number(left), at: Date.now() });
+}
+export function paceWait(id, chars, now = Date.now()) {
+  const pace = paces.get(id);
+  if (!pace) return 0;
+  const need = chars / 3.8;
+  const left = Math.min(pace.limit, pace.left + ((now - pace.at) / 60000) * pace.limit);
+  return need > pace.limit || need <= left ? 0 : Math.ceil(((need - left) / pace.limit) * 60000);
+}
+
+// Some keys may only write so much a minute. A reply is then asked for in parts
+// that fit, without thinking first, since that is counted as writing too.
+const replies = new Map();
+const LONGEST_REPLY = /output tokens per minute|\bOTPM\b/i;
+function shorter(reply, model) {
+  if (!reply) return {};
+  const effort = /qwen/i.test(model) ? 'none' : /gpt-oss/i.test(model) ? 'low' : '';
+  return { max_completion_tokens: reply.most, ...(effort && !reply.plain ? { reasoning_effort: effort } : {}) };
+}
+
+async function streamOpenAI({ base, key, pace, reply, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
   const response = await fetch(`${base.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
     headers,
     signal,
-    body: JSON.stringify({ model, messages: messages.map(toOpenAI), stream: !whole, temperature, ...(tools?.length ? { tools: asFunctions(tools) } : {}) })
+    body: JSON.stringify({ model, messages: messages.map(toOpenAI), stream: !whole, temperature, ...shorter(reply, model), ...(tools?.length ? { tools: asFunctions(tools) } : {}) })
   });
+  notePace(pace, response);
   let reason = '';
   let got = false;
   const calls = []; // each is streamed in pieces
@@ -401,12 +423,117 @@ async function streamGemini({ key, model, messages, signal, alive, whole, onText
   if (!got) emptyReply('Gemini', reason);
 }
 
+const claudeHeaders = (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+
+async function streamClaude({ base, key, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature, most }) {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const turns = messages.filter((m) => m.role !== 'system' && (m.content || m.images?.length));
+  // A chat has to open with the user.
+  while (turns[0]?.role === 'assistant') turns.shift();
+  const response = await fetch(`${base}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...claudeHeaders(key) },
+    signal,
+    body: JSON.stringify({
+      model,
+      max_tokens: most || (whole ? 16000 : 64000),
+      stream: !whole,
+      // What was already sent costs a tenth and does not count to the limits.
+      cache_control: { type: 'ephemeral' },
+      ...(system ? { system } : {}),
+      ...(temperature === undefined ? {} : { temperature }),
+      ...(tools?.length ? { tools: tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) } : {}),
+      messages: turns.map(({ role, content, images }) => ({
+        role,
+        content: !images?.length ? content : [
+          ...images.map((url) => {
+            const [, type, data] = url.match(/^data:([^;]+);base64,(.*)$/s) || [];
+            return { type: 'image', source: { type: 'base64', media_type: type, data } };
+          }),
+          ...(content ? [{ type: 'text', text: content }] : [])
+        ]
+      }))
+    })
+  });
+  let reason = '';
+  let got = false;
+  const calls = [];
+  await (whole ? readJSON : readSSE)(response, (event) => {
+    reason = event.delta?.stop_reason || event.stop_reason || reason;
+    const block = event.content_block;
+    if (block?.type === 'tool_use') calls[event.index] = { name: block.name, args: '' };
+    if (event.delta?.type === 'text_delta' && event.delta.text) { got = true; onText(event.delta.text); }
+    if (event.delta?.type === 'input_json_delta' && calls[event.index]) calls[event.index].args += event.delta.partial_json;
+    for (const part of event.type === 'message' ? event.content : []) {
+      if (part.type === 'text' && part.text) { got = true; onText(part.text); }
+      if (part.type === 'tool_use') calls.push({ name: part.name, args: part.input });
+    }
+  }, alive);
+  if (reason === 'refusal') throw new Error('Claude declined to answer this one. Reword it, or retry with another model.');
+  if (LENGTH.test(reason)) onCut();
+  const made = calls.filter(Boolean);
+  made.forEach((call) => onCall(call.name, call.args));
+  if (!made.length && !got) emptyReply('Claude', reason === 'end_turn' ? '' : reason);
+}
+
+// OpenAI's own API. Its newest models take tools only here, not in the older
+// chat one that the other providers copy.
+async function streamResponses({ base, key, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
+  const instructions = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const response = await fetch(`${base}/responses`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    signal,
+    body: JSON.stringify({
+      model,
+      stream: !whole,
+      store: false, // the chat is kept here, not there
+      ...(instructions ? { instructions } : {}),
+      ...(temperature === undefined ? {} : { temperature }),
+      ...(tools?.length ? { tools: tools.map(({ name, description, parameters }) => ({ type: 'function', name, description, parameters, strict: false })) } : {}),
+      input: messages.filter((m) => m.role !== 'system').map(({ role, content, images }) => ({
+        role,
+        content: !images?.length ? content : [...(content ? [{ type: 'input_text', text: content }] : []), ...images.map((url) => ({ type: 'input_image', image_url: url }))]
+      }))
+    })
+  });
+  let reason = '';
+  let got = false;
+  const ended = (result) => {
+    if (result?.error) throw new Error(describeError(result.error));
+    reason = result?.incomplete_details?.reason || reason;
+  };
+  const item = (part) => {
+    if (part.type === 'function_call') { got = true; onCall(part.name, part.arguments); }
+  };
+  await (whole ? readJSON : readSSE)(response, (event) => {
+    if (event.type === 'error') throw new Error(describeError(event));
+    if (event.type === 'response.output_text.delta' && event.delta) { got = true; onText(event.delta); }
+    if (event.type === 'response.refusal.delta' && event.delta) { got = true; onText(event.delta); }
+    if (event.type === 'response.output_item.done') item(event.item);
+    if (/^response\.(completed|incomplete|failed)$/.test(event.type)) ended(event.response);
+    if (event.object === 'response' && event.output) {
+      ended(event);
+      for (const part of event.output) {
+        item(part);
+        for (const piece of part.type === 'message' ? part.content : []) if (piece.text || piece.refusal) { got = true; onText(piece.text || piece.refusal); }
+      }
+    }
+  }, alive);
+  if (reason === 'max_output_tokens') onCut();
+  if (!got) emptyReply('OpenAI', reason);
+}
+
 function dispatch(entry, settings, request) {
   switch (entry.provider) {
     case 'puter':
       return streamPuter(request);
     case 'gemini':
       return streamGemini({ ...request, key: settings.geminiKey.trim() });
+    case 'anthropic':
+      return streamClaude({ ...request, base: PROVIDERS.anthropic.base, key: settings.anthropicKey.trim() });
+    case 'openai':
+      return streamResponses({ ...request, base: PROVIDERS.openai.base, key: settings.openaiKey.trim() });
     case 'custom':
       return streamOpenAI({ ...request, base: settings.customBase.trim(), key: settings.customKey.trim() });
     case 'ollama':
@@ -418,12 +545,16 @@ function dispatch(entry, settings, request) {
 
 const NO_TOOLS = 'No tools or functions are available here. Do not call any: answer in plain text.';
 // What providers say when a model and the request disagree about tools.
-const TOOL_TROUBLE = /tool choice|tool_use_failed|not in request\.tools|failed to call a function|unexpected_tool_call|malformed_function_call|(tools?|function[ _]?calling|functions?)\b[^.]{0,40}(not supported|unsupported|not enabled|not available)|(not support|unsupported)[^.]{0,40}(tools?|functions?)\b/i;
+const BAD_CALL = /parse (the )?tool call|tool call arguments/i;
+const TOOL_TROUBLE = /parse (the )?tool call|tool call arguments|tool choice|tool_use_failed|not in request\.tools|failed to call a function|unexpected_tool_call|malformed_function_call|(tools?|function[ _]?calling|functions?)\b[^.]{0,40}(not supported|unsupported|not enabled|not available)|(not support|unsupported)[^.]{0,40}(tools?|functions?)\b/i;
 
-function spellOut({ messages, tools }) {
+function spellOut({ messages, tools }, garbled) {
   const [first, ...rest] = messages;
-  if (first?.role !== 'system' || first.content.includes(tools[0].description)) return messages;
-  return [{ ...first, content: `${first.content}\nWhat they do:\n${tools.map((t) => `- ${t.name}: ${t.description}`).join('\n')}` }, ...rest];
+  if (first?.role !== 'system') return messages;
+  const does = first.content.includes(tools[0].description) ? '' : `\nWhat they do:\n${tools.map((t) => `- ${t.name}: ${t.description}`).join('\n')}`;
+  // The provider threw the last call away because it was not proper JSON.
+  const care = garbled ? '\nYour last tool call was not valid JSON and was lost. Write it as text in the <tool_call> form, with every quote inside a value as \\" and every line break as \\n. Split a long file into several write_file calls with "append": true.' : '';
+  return [{ ...first, content: first.content + does + care }, ...rest];
 }
 
 // Some keys may only send so much at once. This makes a request fit, giving up
@@ -484,12 +615,19 @@ async function attempt(entry, settings, request) {
     const message = describeError(error);
     // Some models only accept their default temperature; retry once without it.
     if (request.temperature !== undefined && /temperature/i.test(message)) return attempt(entry, settings, { ...request, temperature: undefined });
+    if (request.reply && !request.reply.plain && /reasoning/i.test(message)) {
+      request.reply.plain = true; // this model cannot be told how much to think
+      return attempt(entry, settings, request);
+    }
+    // Older Claude models write less at once, and say how much.
+    const most = Number(/max_tokens: \d+ > (\d+)/.exec(message)?.[1]);
+    if (most && !request.most) return attempt(entry, settings, { ...request, most });
     const call = failedCall(error);
-    if (request.tools?.length && call) return request.onCall(call.name, call.args);
+    if ((request.tools?.length || request.spelled) && call) return request.onCall(call.name, call.args);
     if (!TOOL_TROUBLE.test(message)) throw error;
     // A model that takes no tool list still follows the written form, and then
     // needs to read there what each tool does.
-    if (request.tools?.length) return attempt(entry, settings, { ...request, tools: [], messages: spellOut(request) });
+    if (request.tools?.length) return attempt(entry, settings, { ...request, tools: [], spelled: true, messages: spellOut(request, BAD_CALL.test(message)) });
     if (request.messages.some((m) => m.content?.includes(NO_TOOLS))) throw error;
     const [first, ...rest] = request.messages;
     const messages = first?.role === 'system'
@@ -513,12 +651,19 @@ export async function listProviderModels(provider, settings) {
       .sort((a, b) => b.startsWith('gemini') - a.startsWith('gemini') || b.localeCompare(a, undefined, { numeric: true }));
   }
   const base = (provider === 'custom' ? settings.customBase.trim() : PROVIDERS[provider].base).replace(/\/+$/, '');
+  if (provider === 'anthropic') {
+    const response = await fetch(`${base}/models?limit=1000`, { headers: claudeHeaders(key), signal });
+    await check(response);
+    return (await response.json()).data.map((m) => m.id); // newest first
+  }
   const headers = key ? { Authorization: `Bearer ${key}` } : {};
   // OpenRouter lists its models to anyone, so the key is checked on its own.
   if (provider === 'openrouter') await check(await fetch(`${base}/key`, { headers, signal }));
   const response = await fetch(`${base}/models`, { headers, signal });
   await check(response);
-  return (await response.json()).data.map((m) => m.id).filter((id) => !/whisper|tts|embed|guard/i.test(id)).sort();
+  const ids = (await response.json()).data.map((m) => m.id).filter((id) => !/whisper|tts|embed|guard/i.test(id));
+  if (provider !== 'openai') return ids.sort();
+  return ids.filter((id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|image|realtime|transcribe|instruct|search|\d{4}-\d\d-\d\d$/.test(id)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
 }
 
 const BUSY = new Set([429, 500, 502, 503, 529]);
@@ -555,6 +700,18 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
   let received = false;
   let fitted = 0; // times the request was made smaller
   if (rooms.has(entry.id)) ({ messages, tools } = fit(messages, tools, rooms.get(entry.id)));
+  const brief = () => {
+    const reply = replies.get(entry.id);
+    const [first, ...rest] = messages;
+    const note = reply && `This key can only write about ${Math.round(reply.most * 0.7)} words at a time. Be brief and leave out anything not asked for. Write long code or files in parts.`;
+    if (note && first?.role === 'system' && !first.content.includes(note)) messages = [{ ...first, content: `${note}\n\n${first.content}` }, ...rest];
+  };
+  brief();
+  const early = paceWait(entry.id, weigh(messages, tools));
+  if (early > 500) {
+    if (early > 3000) onWait?.(Math.ceil(early / 1000));
+    await pause(Math.min(timeouts().retry ?? Infinity, early), signal);
+  }
   let limited = 0; // times a rate limit was waited out
   // Puter may be waiting on its sign-in window, which must not be timed out.
   const timed = entry.provider !== 'puter' || window.puter?.auth?.isSignedIn?.() === true;
@@ -567,7 +724,9 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
   let shown = 0;
   for (;;) {
     const limits = timeouts();
-    const dog = watchdog(signal, timed ? (whole ? limits.whole : ['custom', 'ollama'].includes(entry.provider) ? limits.local : limits.first) : 0);
+    // These think in silence for longer before they write.
+    const idle = ['openai', 'anthropic'].includes(entry.provider) ? limits.local : limits.idle;
+    const dog = watchdog(signal, timed ? (whole ? limits.whole : ['custom', 'ollama', 'openai', 'anthropic'].includes(entry.provider) ? limits.local : limits.first) : 0, idle);
     const native = [];
     let cut = false;
     const emit = (text) => {
@@ -579,16 +738,27 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
     };
     try {
       await attempt(entry, settings, {
-        model: entry.model, messages, temperature, tools, whole, signal: dog.signal, alive: dog.alive,
+        model: entry.model, pace: entry.id, reply: replies.get(entry.id), messages, temperature, tools, whole, signal: dog.signal, alive: dog.alive,
         onText: emit,
-        onCall: (name, args) => { native.push({ name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args) }); },
+        onCall: (name, args) => { native.push({ name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args), said: args }); },
         onCut: () => { cut = true; }
       });
       // A native call is handed on in the written form the app already reads.
-      if (native.length && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}${native.map((call) => `<tool_call>${JSON.stringify(call)}</tool_call>`).join('\n')}`);
+      if (native.length && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}${native.map(({ name, arguments: args, said }) => (args ? `<tool_call>${JSON.stringify({ name, arguments: args })}</tool_call>`
+        // Not JSON, or cut short: passed on as it is, so the app asks for it again.
+        : `<tool_call>{"name":${JSON.stringify(name)},"arguments":${said}${cut ? '' : '</tool_call>'}`)).join('\n')}`);
       return { cut };
     } catch (error) {
       if (signal.aborted) throw error;
+      // The reply is what is too big, not the request, so that is what shrinks.
+      const most = !received && LONGEST_REPLY.test(error.message) && /too large/i.test(error.message)
+        && Math.floor(Number(/limit:? ([\d,]+)/i.exec(error.message)?.[1].replace(/,/g, '')) * 0.9);
+      if (most >= 100 && !(replies.get(entry.id)?.most <= most)) {
+        replies.set(entry.id, { most });
+        brief();
+        onFit?.('reply');
+        continue;
+      }
       // Too big for this key or model: sent again, smaller.
       if (!received && (error.status === 413 || TOO_BIG.test(error.message))) {
         const size = weigh(messages, tools);
@@ -609,6 +779,12 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
         onWait?.(Math.ceil(error.wait / 1000));
         await pause(Math.min(limits.retry ?? Infinity, error.wait + 500), signal);
         continue;
+      }
+      // A wait this long is a daily limit, and asking again only uses up more of it.
+      if (error.wait > 65000) {
+        const minutes = Math.ceil(error.wait / 60000);
+        const kind = /per day|\b[RT]PD\b/i.test(error.message) ? 'daily limit' : 'limit';
+        throw new Error(`${entry.source}'s ${kind} for ${entry.model} is used up. It frees up in about ${minutes >= 90 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`}. Other models have limits of their own, so you can switch and carry on.`);
       }
       // An overloaded provider often answers a moment later.
       if (!dog.stalled() && !received && BUSY.has(error.status)) {

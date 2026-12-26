@@ -85,7 +85,9 @@ function renderTool() {
           <button class="btn" id="sizeReset"><i class="ph ph-arrow-counter-clockwise"></i> Reset to Auto</button></details></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-spotify-logo"></i>Spotify</strong>
         ${window.omni?.platform === 'linux' ? '<span>The Spotify player works on Windows and macOS. Linux is not supported.</span>'
-    : `<label class="check"><input type="checkbox" data-pref="spotify" ${prefs.spotify ? 'checked' : ''}>Show a small player in the sidebar while Spotify is open</label>`}</div>
+    : `<label class="check"><input type="checkbox" data-pref="spotify" ${prefs.spotify ? 'checked' : ''}>Show a small player in the sidebar while Spotify is open</label>
+        <label class="check"><input type="checkbox" data-pref="spotifyBeat" ${prefs.spotifyBeat ? 'checked' : ''}>Move its lines to the music</label>
+        <span>The lines follow this computer's sound, which is only measured here, never saved or sent.${window.omni?.platform === 'darwin' ? ' macOS 14.2 or newer asks once for permission to record system audio.' : ''}</span>`}</div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
         <label class="pick">Microphone<select data-mic><option value="">System default</option></select></label></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>

@@ -100,7 +100,85 @@ async function inPage() {
   results.push(['gemini native tool call', (await ask('gemini')) === written]);
 
   {
-    // A key that takes little at once: Groq's own words, then a smaller request.
+    // Claude and OpenAI, each in its own format.
+  {
+    const { likelyTools, parseLoose } = await import('/src/tools.js');
+    const kept = window.fetch;
+    const own = { ...settings, anthropicKey: 'a', openaiKey: 'o' };
+    let sent;
+    const answer = (events, status = 200) => { window.fetch = (url, options) => { sent = { url, headers: options.headers, body: JSON.parse(options.body) }; return Promise.resolve(status === 200
+      ? new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+      : new Response(JSON.stringify(events), { status })); }; };
+    const say = (provider, extra = {}) => {
+      let text = '';
+      return streamChat({ entry: { id: `${provider}|m`, provider, model: 'm', source: provider }, settings: own, signal: new AbortController().signal, tools, onText: (part) => { text += part; },
+        messages: [{ role: 'system', content: 'rules' }, { role: 'user', content: 'look', images: ['data:image/png;base64,AAAA'] }], ...extra }).then(() => text, (error) => `ERROR ${error.message}`);
+    };
+    answer([{ type: 'message_start', message: {} }, { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'ping' },
+      { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Hi' } },
+      { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 't', name: 'web_search', input: {} } }, { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"que' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: 'ry":"x"}' } }, { type: 'message_delta', delta: { stop_reason: 'tool_use' } }, { type: 'message_stop' }]);
+    const claude = await say('anthropic');
+    results.push(['Claude: text and a tool call', claude === `Hi\n${written}` || claude]);
+    results.push(['Claude: sent in its own form', sent.url === 'https://api.anthropic.com/v1/messages' && sent.headers['x-api-key'] === 'a' && sent.body.system === 'rules' && sent.body.max_tokens > 0
+      && sent.body.tools[0].input_schema.type === 'object' && sent.body.messages.length === 1 && sent.body.messages[0].content[0].source.data === 'AAAA' || sent]);
+    answer([{ type: 'message_delta', delta: { stop_reason: 'refusal' } }]);
+    results.push(['Claude: declining is explained', /^ERROR Claude declined/.test(await say('anthropic'))]);
+    let limits = [];
+    window.fetch = (_url, options) => { const { max_tokens: most } = JSON.parse(options.body); limits.push(most); return Promise.resolve(most > 8192 ? new Response(JSON.stringify({ type: 'error', error: { message: `max_tokens: ${most} > 8192, which is the maximum allowed number of output tokens for m` } }), { status: 400 })
+      : new Response(`data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'short' } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })); };
+    results.push(['Claude: an older model that writes less is asked again', await say('anthropic') === 'short' && limits.at(-1) === 8192 || limits]);
+    answer([{ type: 'response.created', response: {} }, { type: 'response.output_text.delta', delta: 'Hi' }, { type: 'response.output_item.done', item: { type: 'function_call', name: 'web_search', arguments: '{"query":"x"}', call_id: 'c' } }, { type: 'response.completed', response: { status: 'completed' } }]);
+    const openai = await say('openai');
+    results.push(['OpenAI: text and a tool call', openai === `Hi\n${written}` || openai]);
+    results.push(['OpenAI: sent in its own form', sent.url === 'https://api.openai.com/v1/responses' && sent.headers.Authorization === 'Bearer o' && sent.body.instructions === 'rules' && sent.body.store === false
+      && sent.body.tools[0].name === 'web_search' && sent.body.input[0].content[1].type === 'input_image' || sent]);
+    answer([{ type: 'response.failed', response: { error: { message: 'broke' } } }]);
+    results.push(['OpenAI: a failure is shown', await say('openai') === 'ERROR broke']);
+
+    // Calls that are not proper JSON.
+    results.push(['a call with raw line breaks and quotes is mended', parseLoose('{"name":"write_file","arguments":{"path":"a.py","content":"print("hi")\n\tx = \'\\d\'",}}')?.arguments.content === 'print("hi")\n\tx = \'\\d\'' && parseLoose('{"path":"a","content":"cut off') === null && parseLoose('nonsense') === null]);
+    const garbled = { error: { message: 'Failed to parse tool call arguments as JSON', code: 'tool_use_failed', failed_generation: '{"name":"web_search","arguments":{"query":"x' } };
+    const bodies = [];
+    window.fetch = (_url, options) => { bodies.push(JSON.parse(options.body)); return Promise.resolve(bodies.length === 1 ? new Response(JSON.stringify(garbled), { status: 400 }) : new Response(JSON.stringify({ choices: [{ message: { content: written }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } })); };
+    results.push(['a call the provider could not parse is asked for again, once', await say('groq') === written && bodies.length === 2 && !bodies[1].tools && /was not valid JSON/.test(bodies[1].messages[0].content) || bodies]);
+    window.fetch = () => Promise.resolve(new Response(JSON.stringify({ ...garbled, error: { ...garbled.error, failed_generation: '{"name":"web_search","arguments":{"query":"x",}}' } }), { status: 400 }));
+    results.push(['and one that can be mended is used', await say('groq') === written]);
+    let asked = 0;
+    window.fetch = () => { asked += 1; return Promise.resolve(new Response(JSON.stringify({ error: { message: 'Rate limit reached for model `m` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s.' } }), { status: 429 })); };
+    const daily = await say('groq');
+    results.push(['a daily limit is explained and not asked again', asked === 1 && /daily limit for m is used up.*about 15 minutes/.test(daily) || [asked, daily]]);
+    // Groq's limit on how much is written, in its own words.
+    const written1000 = [];
+    window.fetch = (_url, options) => {
+      const body = JSON.parse(options.body);
+      written1000.push(body);
+      if (!(body.max_completion_tokens <= 1000)) return Promise.resolve(new Response(JSON.stringify({ error: { message: 'Request too large for model `qwen/qwen3.8-27b` in organization `org_x` service tier `on_demand` on output tokens per minute (OTPM): Limit 1000, Requested 1783. The request' } }), { status: 429 }));
+      if (body.reasoning_effort) return Promise.resolve(new Response(JSON.stringify({ error: { message: '`reasoning_effort` is not supported with this model' } }), { status: 400 }));
+      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'part one' }, finish_reason: 'length' }] }), { headers: { 'content-type': 'application/json' } }));
+    };
+    const qwen = { entry: { id: 'groq|qwen', provider: 'groq', model: 'qwen/qwen3.8-27b', source: 'Groq' }, messages: [{ role: 'system', content: 'rules' }, { role: 'user', content: 'the whole question' }] };
+    let cutShort;
+    let part = '';
+    await streamChat({ ...qwen, settings: own, signal: new AbortController().signal, tools: [], onText: (text) => { part += text; } }).then((r) => { cutShort = r.cut; }, (error) => { part = error.message; });
+    results.push(['a limit on writing shortens the reply, not the question', part === 'part one' && cutShort === true && written1000.length === 3 && written1000[1].reasoning_effort === 'none' && written1000[2].max_completion_tokens === 900
+      && written1000[2].messages.at(-1).content === 'the whole question' && /at a time/.test(written1000[2].messages[0].content) || [part, cutShort, written1000]]);
+    await say('groq', qwen);
+    results.push(['and is remembered for the next one', written1000.length === 4 && written1000[3].max_completion_tokens === 900 || written1000.length]);
+
+    // What is left this minute is read, and the next request waits for enough.
+    const { paceWait } = await import('/src/providers.js');
+    window.fetch = () => Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'fine' }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json', 'x-ratelimit-limit-tokens': '6000', 'x-ratelimit-remaining-tokens': '1000' } }));
+    await say('groq');
+    const soon = paceWait('groq|m', 3.8 * 4000);
+    results.push(['the next request waits for the minute to free up', soon > 28000 && soon <= 30000 && paceWait('groq|m', 3.8 * 500) === 0 && paceWait('groq|m', 3.8 * 9000) === 0 && paceWait('groq|m', 3.8 * 4000, Date.now() + 40000) === 0 || soon]);
+    window.fetch = kept;
+    const many = [...tools, ...Array.from({ length: 40 }, (_, i) => ({ name: `srv__tool${i}`, description: i === 33 ? 'Reads the weather forecast' : 'x'.repeat(200), parameters: { type: 'object', properties: {} } }))];
+    const few = likelyTools(many, 'what is the weather', 3000).map((t) => t.name);
+    results.push(['a tight key gets the tools that fit the message', few.includes('web_search') && few.includes('srv__tool33') && few.length < 20 || few]);
+  }
+
+  // A key that takes little at once: Groq's own words, then a smaller request.
     const { fit, share } = await import('/src/providers.js');
     const refusal = 'Request too large for model `qwen/qwen3.8-27b` on input tokens per minute (ITPM): Limit 7000, Requested 7615, please reduce your message size and try again.';
     const kept = window.fetch;

@@ -49,7 +49,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 ### Models
 - **Free, no API key:** Claude Sonnet 5.6 and Haiku 5.5, Gemini 3.8 Flash and 4 Argon, GPT-5.5 and Gemma 4 through Puter.js (User-Pays)
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
-- **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
+- **Bring your own keys:** Google Gemini, Claude, OpenAI, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
 - **Ollama:** if it is running, its models appear in the model menu by themselves. No key, no credit limit, and the chat stays on your computer
 - **Local models pick the right help:** a plain answer, a web search, your computer or your MCP tools. They write code when you ask for it or are talking about code, and mark a version number or price found on fewer than two pages as unconfirmed
 - **Nothing to install:** **Set up** in the model browser downloads Ollama from its publisher (about 1.7 GB on Windows and Linux, 200 MB on macOS), checks its SHA-256 and runs it inside OmniChat. An Ollama you already installed is used instead. AMD graphics cards need the full Ollama install; Linux needs `zstd` to unpack it, and OmniChat shows the install command if it is missing
@@ -81,6 +81,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - Preview and edit HTML, CSS, JavaScript, SVG and Markdown beside the chat
 - Desktop and mobile viewports, reload, copy and a resizable panel
 - **Run Python, C, C++ and Java:** press **Run** on a code block and a command prompt or terminal window opens; **Open in Canvas** shows the raw output inside the app. Python comes with the app. Installed tools are used, and a missing compiler is offered as a one-time download (Zig for C and C++ about 90 MB, Java about 200 MB), checked against its SHA-256. The code runs on your computer, not in a sandbox, so each new piece asks first unless tools are on Full access
+- **When a program fails:** a missing library is named in plain words, and **Ask the AI to fix it** sends the error back to be rewritten
 - Output appears while the program runs, and you can **type input** for programs that ask for it. A run is stopped after 10 minutes
 - The window, sidebar and Canvas size themselves to your screen
 - Run HTML straight inside a code block with **Preview**
@@ -132,7 +133,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux. On Windows an older copy never takes the shortcut from a newer one
 - On macOS, use `Cmd` wherever this page says `Ctrl`
 - Keep running in the tray (Windows and macOS), or pin the window on top. Closing the window offers **Minimize to tray** or **Quit**
-- **Spotify player (Windows and macOS only, Linux is not supported):** while the Spotify app is open, a small player at the foot of the sidebar shows the cover, song and artist and lets you play, pause, skip and move within the song. No Spotify sign-in; macOS asks once for permission. Turn it off under Toolbox, App
+- **Spotify player (Windows and macOS only, Linux is not supported):** while the Spotify app is open, a small player at the foot of the sidebar shows the cover, song and artist and lets you play, pause, skip and move within the song. Its three lines follow the music. No Spotify sign-in; macOS asks once for permission. Turn it off under Toolbox, App
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
 - **One-click updates:** the **Update** button downloads the new release from GitHub, checks its SHA-256 and restarts into it on Windows, macOS and Linux. The `.deb` install asks for your password. A copy that cannot replace itself, such as one run from the disk image, opens the releases page instead
 
@@ -260,6 +261,7 @@ OmniChat/
 
 ## Privacy and limitations
 
+- While a song plays, the Spotify player's lines follow this computer's sound. It is only measured on your computer, never saved or sent, and you can turn it off under Toolbox, App. On macOS it needs 14.2 or newer and your permission; without it the lines move on their own.
 - On macOS the Spotify player fetches each song's cover from Spotify's image host. On Windows the cover comes from the system.
 - Chats, projects, settings and API keys are stored on your computer, as are the copies kept for **Undo**.
 - With a local model, your messages stay on your computer. Web search and other tools still use the internet if the model calls them.

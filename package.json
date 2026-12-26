@@ -76,7 +76,8 @@
       "hardenedRuntime": false,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "OmniChat uses the microphone for voice input.",
-        "NSAppleEventsUsageDescription": "OmniChat shows and controls what Spotify is playing."
+        "NSAppleEventsUsageDescription": "OmniChat shows and controls what Spotify is playing.",
+        "NSAudioCaptureUsageDescription": "OmniChat moves the lines in its Spotify player to the music. The sound is only measured, never saved or sent."
       }
     },
     "linux": {

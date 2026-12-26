@@ -4,6 +4,61 @@ import { escapeHtml } from './markdown.js';
 
 export const MAX_STEPS = 12;
 
+// Models often write a file's text into a call without escaping it, which is
+// not JSON. Mends line breaks, stray backslashes and quotes, and a comma too
+// many. Null when it still cannot be read, so a call is never half understood.
+export function parseLoose(text) {
+  const source = String(text).trim();
+  try { return JSON.parse(source); } catch { /* mended below */ }
+  let out = '';
+  let inside = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const c = source[i];
+    if (!inside) {
+      if (c === '"') inside = true;
+      if (c === '}' || c === ']') out = out.replace(/,\s*$/, '');
+      out += c;
+    } else if (c === '\\') {
+      const next = source[i + 1];
+      if (next && '"\\/bfnrt'.includes(next) || /^u[\da-f]{4}/i.test(source.slice(i + 1, i + 6))) {
+        out += c + next;
+        i += 1;
+      } else if (next === "'") {
+        out += "'";
+        i += 1;
+      } else out += '\\\\';
+    } else if (c === '"') {
+      // A real end is followed by the next piece of JSON, or by nothing.
+      const ends = /^\s*($|[}\]:]|,\s*["}\]{[\d-]|,\s*(true|false|null)\b)/.test(source.slice(i + 1));
+      inside = !ends;
+      out += ends ? c : '\\"';
+    } else if (c < ' ') out += { '\n': '\\n', '\r': '\\r', '\t': '\\t' }[c] || '';
+    else out += c;
+  }
+  try { return JSON.parse(out); } catch { return null; }
+}
+
+// The tools a message most likely needs keep their full description; the rest
+// stay callable by the names and arguments already listed in the prompt. For
+// keys that allow few tokens a minute.
+export function likelyTools(tools, text, room) {
+  const words = new Set(String(text).toLowerCase().match(/[\p{L}\d]{3,}/gu) || []);
+  const size = (t) => JSON.stringify(t).length;
+  const own = tools.filter((t) => !t.name.includes('__'));
+  let left = room - own.reduce((sum, t) => sum + size(t), 0);
+  const scored = tools.filter((t) => t.name.includes('__')).map((t) => {
+    const about = `${t.name} ${t.description}`.toLowerCase();
+    return { t, score: [...words].filter((w) => about.includes(w)).length };
+  }).sort((a, b) => b.score - a.score);
+  const kept = new Set(own);
+  for (const { t } of scored) {
+    if (size(t) > left) continue;
+    left -= size(t);
+    kept.add(t);
+  }
+  return tools.filter((t) => kept.has(t));
+}
+
 // Gives up waiting the moment Stop is pressed.
 export function unlessStopped(promise, signal) {
   return new Promise((resolve, reject) => {
@@ -91,9 +146,10 @@ const TAGGED = /<(tool_call|function_call)>\s*([\s\S]*?)\s*(<\/\1>|$)/;
 const FENCED = /```(?:tool_call|tool_code|tool|json)?[ \t]*\n\s*(\{[\s\S]*?\})\s*\n?```\s*$/;
 
 function readCall(text) {
-  const call = JSON.parse(text.replace(/^```\w*|```$/g, '').trim());
-  let args = call.arguments ?? call.parameters ?? call.args ?? {};
-  if (typeof args === 'string') args = JSON.parse(args);
+  const call = parseLoose(text.replace(/^```\w*|```$/g, ''));
+  let args = call?.arguments ?? call?.parameters ?? call?.args ?? {};
+  if (typeof args === 'string') args = parseLoose(args);
+  if (!call || !args) throw new Error('not JSON');
   if (typeof call.name !== 'string') throw new Error('no name');
   return { name: call.name, args };
 }
@@ -119,12 +175,13 @@ export function laterCalls(raw, first, names = []) {
 
 // A long task sends everything again each step, which uses up a provider's
 // tokens per minute. Big results from older steps are shortened.
-export function compact(messages) {
+export function compact(messages, tight = false) {
   const results = messages.map((m, at) => (m.role === 'user' && m.content.startsWith('Result of ') ? at : -1)).filter((at) => at >= 0);
-  const old = results.at(-3) ?? -1;
+  const old = results.at(tight ? -1 : -3) ?? -1;
+  const [most, keep] = tight ? [1600, 1200] : [3000, 2500];
   return messages.map((m, at) => {
-    if (at >= old || m.content?.length <= 3000 || !/^Result of |<tool_call>/.test(m.content)) return m;
-    return { ...m, content: `${m.content.slice(0, 2500)}\n[... the rest of this earlier step is left out; use the tool again if it is needed]` };
+    if (at >= old - (tight ? 1 : 0) || m.content?.length <= most || !/^Result of |<tool_call>/.test(m.content)) return m;
+    return { ...m, content: `${m.content.slice(0, keep)}\n[... the rest of this earlier step is left out; use the tool again if it is needed]` };
   });
 }
 

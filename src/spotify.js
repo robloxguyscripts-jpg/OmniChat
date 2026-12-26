@@ -1,5 +1,7 @@
 // The small player at the foot of the sidebar, shown while Spotify is open on
 // this computer. Windows and macOS only.
+import { createBeat } from './beat.js';
+
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const STEP = 10; // seconds, for the arrow keys and the two quiet buttons
 
@@ -30,6 +32,19 @@ export function initSpotify(prefs) {
   const line = card.querySelector('.spotify-line');
   const bar = line.querySelector('input');
   const [at, length] = card.querySelectorAll('small');
+  // Whole screen pixels, so the three lines are equally wide at every scale.
+  const sharpen = () => {
+    const whole = (size) => `${Math.max(1, Math.round(size * devicePixelRatio)) / devicePixelRatio}px`;
+    card.style.setProperty('--hair', whole(3));
+    card.style.setProperty('--space', whole(2.5));
+    card.style.setProperty('--tall', whole(20));
+  };
+  sharpen();
+  window.addEventListener('resize', sharpen);
+  const beat = createBeat(card, [...card.querySelectorAll('em s')], () => api.listen());
+  let playing = false;
+  const listen = () => beat.want(playing && prefs.spotify && prefs.spotifyBeat && !document.hidden
+    && !prefs.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   let timer;
   let latest = 0;
   let song = null;
@@ -82,6 +97,8 @@ export function initSpotify(prefs) {
     const open = !!state?.running;
     card.classList.toggle('open', open);
     card.inert = !open;
+    playing = open && !!state.playing;
+    listen();
     if (!open) return;
     const name = state.title || 'Spotify is open';
     const by = state.title ? state.artist || '' : 'Play something to see it here';
@@ -160,6 +177,8 @@ export function initSpotify(prefs) {
   // The switch in the toolbox saves itself first.
   document.addEventListener('change', (event) => {
     if (event.target.matches('[data-pref="spotify"]')) setTimeout(look);
+    if (event.target.matches('[data-pref="spotifyBeat"]')) setTimeout(() => { beat.retry(); listen(); });
   });
+  document.addEventListener('visibilitychange', listen);
   look();
 }

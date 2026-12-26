@@ -3,6 +3,7 @@
 // Runs a small program in each language. With OMNI_DOWNLOADS=1 nothing already
 // installed is used: each tool is downloaded, checked and run from a temp folder.
 const { app, net } = require('electron');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -62,6 +63,14 @@ app.whenReady().then(async () => {
       }
       const result = await runner.run(lang, code);
       check(`${lang}: runs`, result.ok && result.output.includes('hello 42') || result.output.slice(0, 500));
+      // The script for its own window is really run, with a bare PATH, since the
+      // window may not have the one the app has.
+      const { script, output } = await runner.external(lang, code);
+      const windows = process.platform === 'win32';
+      const bare = windows ? { ...process.env, Path: undefined, PATH: path.join(process.env.SystemRoot, 'System32') } : { ...process.env, PATH: '/usr/bin:/bin' };
+      if (windows) delete bare.Path;
+      const shown = script ? spawnSync(windows ? 'cmd.exe' : '/bin/sh', windows ? ['/d', '/c', script] : [script], { env: bare, input: '\n', encoding: 'utf8', timeout: 60000 }) : { stdout: output, stderr: '' };
+      check(`${lang}: runs in its own window`, shown.stdout.includes('hello 42') && !/unknown option|not recognized|not found/i.test(shown.stdout + shown.stderr) || [shown.stdout, shown.stderr, script && fs.readFileSync(script, 'utf8')]);
     }
     // Typed input, with the question shown before the program waits for it.
     const INPUT = {
@@ -80,6 +89,21 @@ app.whenReady().then(async () => {
       } });
       check(`${lang}: asks, takes typed input`, (answered && result.ok && result.output.includes('hi Ada')) || result.output.slice(0, 500));
     }
+    // A library that is not here is named, in the app and before a window opens.
+    if (!(await runner.status('cpp')).missing) {
+      const sfml = await runner.external('cpp', '#include <SFML/Graphics.hpp>\nint main() {}');
+      check('a missing C++ library is explained', !sfml.ok && sfml.library === 'SFML' && /does not come with C\+\+/.test(sfml.output) || sfml);
+    }
+    if (!(await runner.status('python')).missing) {
+      const absent = await runner.external('python', 'import os\ntry:\n    import nope_a\nexcept ImportError:\n    pass\nimport nope_b.sub');
+      check('a missing Python library is explained', !absent.ok && absent.library === 'nope_b' || absent);
+      const inApp = await runner.run('python', 'import nope_b');
+      check('and in the Canvas too', inApp.library === 'nope_b' && /ModuleNotFoundError/.test(inApp.output) || inApp);
+    }
+    if (process.platform === 'win32' && !(await runner.status('c')).missing) {
+      const drawn = await runner.run('c', '#include <windows.h>\n#include <stdio.h>\nint main(void) { HDC dc = GetDC(NULL); HPEN pen = CreatePen(PS_SOLID, 1, 0); printf("pen %d", pen != NULL); DeleteObject(pen); ReleaseDC(NULL, dc); return 0; }');
+      check('Windows drawing links without extra settings', drawn.ok && drawn.output.includes('pen 1') || drawn.output);
+    }
     const broken = await runner.run('python', 'print(');
     check('errors are shown', !broken.ok && /SyntaxError/.test(broken.output) || broken.output.slice(0, 300));
     if ((await runner.status('python')).supported && !(await runner.status('python')).missing) {
@@ -87,6 +111,7 @@ app.whenReady().then(async () => {
       fs.writeFileSync(file, 'print(1)');
       const opened = await runner.external('python', '', file);
       const script = fs.readFileSync(opened.script, 'utf8');
+      check('no launcher option is left in the script', !/-3\b/.test(script.replace(/[\w.]*-3[\w.]*[\\/]/g, '')) || script);
       check('a python file is run where it is, by the full path', opened.ok && script.includes(temp) && script.includes('beside.py') && (process.platform !== 'win32' || /^"[A-Za-z]:/m.test(script)) || script);
     }
   } catch (error) {

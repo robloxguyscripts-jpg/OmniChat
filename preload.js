@@ -13,7 +13,8 @@ contextBridge.exposeInMainWorld('omni', {
   spotify: {
     state: () => ipcRenderer.invoke('spotify:state'),
     control: (action, seconds) => ipcRenderer.invoke('spotify:control', action, seconds),
-    cover: () => ipcRenderer.invoke('spotify:cover')
+    cover: () => ipcRenderer.invoke('spotify:cover'),
+    listen: () => ipcRenderer.invoke('spotify:listen')
   },
   keyring: {
     status: () => ipcRenderer.invoke('keyring:status'),

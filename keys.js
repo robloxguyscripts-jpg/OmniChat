@@ -8,6 +8,8 @@ const vault = require('./vault');
 
 const STAND_IN = 'omni-key:';
 const HOSTS = {
+  anthropicKey: 'https://api.anthropic.com',
+  openaiKey: 'https://api.openai.com',
   geminiKey: 'https://generativelanguage.googleapis.com',
   openrouterKey: 'https://openrouter.ai',
   groqKey: 'https://api.groq.com'
@@ -107,9 +109,17 @@ function createKeys({ file, seal = vault.seal, open = vault.open }) {
     return out;
   }
 
+  // Some providers let a page read their answers but not their errors or limits.
+  // Only for the key providers' own addresses.
+  function readable(url, received, page) {
+    if (!Object.values(HOSTS).includes(originOf(url))) return received;
+    const kept = Object.entries(received || {}).filter(([header]) => !/^access-control-(allow-origin|expose-headers)$/i.test(header));
+    return { ...Object.fromEntries(kept), 'Access-Control-Allow-Origin': [page], 'Access-Control-Expose-Headers': ['*'] };
+  }
+
   const all = () => Object.fromEntries(NAMES.map((name) => [name, read(name)]).filter(([, key]) => typeof key === 'string'));
 
-  return { set, headers, all };
+  return { set, headers, readable, all };
 }
 
 module.exports = { createKeys, STAND_IN };

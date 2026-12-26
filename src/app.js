@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, needsTools, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, needsTools, likelyTools, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
@@ -550,6 +550,8 @@ function systemPrompt() {
 
 // Each arena lane sees its own earlier answers, not the other model's.
 // Code mode, the default, is for building things; chat mode is for talking.
+// Programs run on the user's computer as it is, where extra libraries are rare.
+const ONLY_BUILT_IN = 'A program has to run as it is on this computer, so use only what comes with the language: the standard library of Python, C, C++ or Java. Do not use libraries that must be installed first, such as SFML, SDL, Boost, pygame, numpy or requests, unless the user names that library or you have checked that it is installed. For windows, drawing and games use tkinter in Python, Swing in Java, the Win32 API in C and C++ on Windows, or one HTML page. Never invent functions, headers or packages. If something really needs a library, say so first and give the install command.';
 const MODE_PROMPTS = {
   code: 'You are in code mode: the user is building software. Give working, complete code. When asked for a program or script (Python, C, C++ or Java), put the whole program in one fenced code block tagged with its language: the app opens it and runs it itself, so do not save it to a file, run it with a tool or ask the user to open it. Use the file tools when the user asks for files or works on an existing or multi-file project; then read a file before changing it. Keep the explanation short.',
   chat: 'You are in chat mode: talk like a friendly person. Match the length and tone of the message, so small talk gets a short, warm reply without headings or lists, and a follow-up question when it helps. Answer directly. Write code or change files only when asked for.'
@@ -581,6 +583,20 @@ function saveBar(program) {
       toast('Could not save the file.');
     }
   };
+}
+
+// Sends a program that failed back to the model, with what it said.
+function askToFix({ output, library, language, code }) {
+  const box = $('#input');
+  if (box.value.trim()) return toast('Send or clear your message first.');
+  const known = activeChat()?.messages.some((m) => m.content?.includes(code.trim().slice(0, 300)));
+  box.value = [
+    `This program did not run:\n\n\`\`\`\n${output.slice(0, 1500)}\n\`\`\``,
+    known ? '' : `The program:\n\n\`\`\`${language}\n${code.slice(0, 20000)}\n\`\`\``,
+    library ? `"${library}" is not installed here. Rewrite it without it, using only what comes with the language, and keep what the program does.` : 'Fix it and give the whole program again.'
+  ].filter(Boolean).join('\n\n');
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  send();
 }
 
 function runInApp(reply, chat, written) {
@@ -650,7 +666,9 @@ function historyFor(chat, reply, entry) {
     .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? (stripThoughts(m.content) || '(That request ended without an answer and is over.)') + toolMemory(m.tools, recent.has(m) ? 1500 : 300) : m.content, m.files), images: vision ? m.images : undefined }))
     .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
-  const system = [MODE_PROMPTS[prefs.mode] || MODE_PROMPTS.code, systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
+  const last = before.findLast((m) => m.role === 'user')?.content || '';
+  const coding = prefs.mode !== 'chat' || wantsCode(last, before.findLast((m) => m.role === 'assistant')?.content);
+  const system = [MODE_PROMPTS[prefs.mode] || MODE_PROMPTS.code, coding && ONLY_BUILT_IN, systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
   if (system) history.unshift({ role: 'system', content: system });
   return history;
 }
@@ -690,7 +708,9 @@ async function run(chat, reply, entry, { only, background } = {}) {
     const offered = reply.arena ? [] : await unlessStopped(availableTools(), signal);
     const asked = chat.messages[chat.messages.indexOf(reply) - 1]?.content || '';
     // These take tool descriptions of their own and count every token sent.
-    const keyed = ['gemini', 'openrouter', 'groq'].includes(entry.provider);
+    const keyed = ['gemini', 'openrouter', 'groq', 'openai', 'anthropic'].includes(entry.provider);
+    // Groq's free keys take few tokens a minute and few requests a day.
+    const tight = entry.provider === 'groq';
     const allowed = only ? offered.filter((t) => only.includes(t.name)) : keyed && !needsTools(asked) ? [] : offered;
     const tools = entry.provider === 'ollama' && !only
       ? await unlessStopped(routeTools(asked, allowed, (choices) => chooseRoute(entry.model, asked, choices, signal)), signal)
@@ -729,12 +749,12 @@ async function run(chat, reply, entry, { only, background } = {}) {
       const { cut } = direct || next ? { cut: false } : await streamChat({
         entry,
         settings,
-        messages: local ? messages : compact(messages),
-        onFit: () => toast(`Older parts of this chat were shortened to fit ${entry.source}'s limit.`),
+        messages: local ? messages : compact(messages, tight),
+        onFit: (what) => toast(what === 'reply' ? `${entry.source} only lets this key write a little per minute, so long replies arrive in parts.` : `Older parts of this chat were shortened to fit ${entry.source}'s limit.`),
         onWait: (seconds) => toast(`${entry.source} rate limit: going on in ${seconds} seconds.`),
         signal: local ? AbortSignal.any([signal, halt.signal]) : signal,
         temperature: prefs.useTemperature ? prefs.temperature : undefined,
-        tools: nativeTools(tools),
+        tools: tight ? likelyTools(nativeTools(tools), asked, 6000) : nativeTools(tools),
         onText: (text) => {
           if (signal.aborted || halt.signal.aborted) return;
           raw += text;
@@ -1407,7 +1427,7 @@ function saveSettings(event) {
     return toast('The base URL must start with http:// or https://');
   }
   if (next.customBase && !next.customModels) return toast('Add at least one model ID for the custom endpoint.');
-  const added = ['gemini', 'openrouter', 'groq', 'custom'].find((p) => {
+  const added = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'custom'].find((p) => {
     const field = p === 'custom' ? 'customBase' : `${p}Key`;
     return next[field] && next[field] !== settings[field];
   });
@@ -1904,7 +1924,7 @@ $('#personaSelect').innerHTML = [...document.querySelectorAll('#personas button'
 $('#drawer').inert = true;
 applyAppearance(prefs);
 initSpotlight();
-initCanvas(prefs, persistPrefs, copy, toast);
+initCanvas(prefs, persistPrefs, copy, toast, askToFix);
 // A tool wants to write a code file: it is shown here first.
 window.omni?.onPropose?.((file) => openCanvas(file.content, file.path.split('.').pop().toLowerCase(), false, {
   label: `Write ${file.path.split(/[\\/]/).pop()} to your workspace?`, answer: (yes) => window.omni.answerProposal(file.id, yes)
