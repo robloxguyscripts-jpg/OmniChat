@@ -2,6 +2,8 @@
 
 A desktop AI chat client for Windows, macOS and Linux, built with Electron. Start chatting with no API key through [Puter.js](https://developer.puter.com/), or add your own keys.
 
+**Website:** [robloxguyscripts-jpg.github.io/OmniChat](https://robloxguyscripts-jpg.github.io/OmniChat/)
+
 **Use Puter.js free credit:** sign in with a Puter account and chat with Claude, Gemini, GPT and Gemma models on its free allowance, with no API key. Heavier models use the credit up faster; [how sign-in works](#signing-in-with-puter).
 
 You can also use Puter.js paid credits for more usage.
@@ -31,15 +33,29 @@ None of these are signed by a paid developer certificate.
 
 The builds are made and launch-tested by [GitHub Actions](.github/workflows/build.yml).
 
+## Coming in 2.0.5
+
+These are not in the download yet.
+
+- **Size setting** under Toolbox, App: Auto, Small, Normal, Large or an exact custom size
+- **Python comes with the app**, so it runs without a download
+- **Run** opens a command prompt or terminal window; **Open in Canvas** shows the raw output inside the app
+- **Local models** decide what a message needs (a plain answer, a web search, your computer or your MCP tools), write code only when you ask for it or are talking about code, and mark a version number or price found on fewer than two pages as unconfirmed
+- **Chat mode** has its own greetings and starter cards, warmer replies and one-press follow-ups; the Senior Coder persona is kept for Code mode
+- **MCP servers start with the app**, so the first message does not wait for them
+- **Linux without a system keyring:** OmniChat offers to install one so your API keys can be encrypted
+- A fuller home screen, and an animated title when you switch to Code mode
+
 ## New in 2.0
 
-- **Undo** what the AI did to your files
-- **Live output and typed input** when running code
+- **Chat and Code modes**, with a workspace panel and editor links
+- **Run Python, C, C++ and Java** inside the app
 - **Ollama:** free models on your own computer, with the whole library to browse and download
+- **Undo** what the AI did to your files
 - **Project folders** with their own instructions and files
 - **Highlight text anywhere** and ask about it
 - **Scheduled prompts**
-- Fixed the "tool choice is none, but model called a tool" error
+- **Safer API keys:** the app's page never holds them
 
 ## Features
 
@@ -97,25 +113,20 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Personas:** Default, Concise, Senior Coder, Creative, or write your own. Close the box with ✕ and bring it back with **Personality**
 - Optional temperature setting
 
+### Code mode and editors
+- **Chat** and **Code** modes, switched in the title bar or with `Ctrl+Shift+E`. It starts in Chat, remembers your last one, and opening a project switches to Code
+- **Workspace panel:** browse the folder, find or create files, edit several in tabs, run them, or ask the model about one
+- Code a model writes to a file is shown in the app first, with **Apply** and **Decline**
+- In Code mode, a Python, C, C++ or Java program you ask for opens and runs inside the app
+- **Open in your editor:** VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA, with all the tabs you have open
+- **Link an editor:** files the model writes open there, and what you save there shows up in OmniChat
+- Rename a file with the pen before saving it
+
 ### Appearance
 - Ten accent colors, any exact color by picker or code, and six dark backgrounds
-- In Code mode, a Python, C, C++ or Java program you ask for opens and runs inside the app
-- Code a model writes to a file is shown in the app first, with **Apply** and **Decline**
-- Closing the window offers **Minimize to tray** or **Quit**
-- Opens your workspace in VS Code, Cursor, Windsurf, VSCodium, Zed or IntelliJ IDEA
-- Run Python, C, C++ and Java inside the app, from a reply, a saved file or the workspace panel
-- API keys are kept outside the app's page: it only holds a stand-in, and the key is added as a request leaves, only to that provider
-- Text and controls scale to your screen by themselves
-- **Run** asks whether to run inside OmniChat or in your own terminal
-- An up button glides back to your earlier prompt
-- Rename a file with the pen before saving it
-- Opening in your editor brings all the tabs you have open
-- Link an editor: files the model writes open there, and what you save there shows up in OmniChat
-- Workspace panel: find or create files, run them, or ask the model about one
-- Opens maximized, like a coding app
-- **Chat** and **Code** modes, switched in the title bar or with Ctrl+Shift+E. It starts in Chat, remembers your last one, and opening a project switches to Code. Code mode (the default) has a **workspace panel**: browse the folder's files, edit several in tabs, and open them in VS Code, Cursor, Windsurf, VSCodium or Zed
+- Text and controls scale to your screen by themselves, and the app opens maximized
 - Chat font size, animation speed and reduced motion
-- Collapsible sidebar
+- Collapsible sidebar, and an up button that glides back to your earlier prompt
 
 ### Project folders and schedules
 - **Projects:** group chats, and give each group its own instructions and files that go with every message. Pick one above the chat list
@@ -127,7 +138,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Global hotkey:** `Alt+Space` on Windows, `Cmd+Space` on macOS and `Super+Space` on Linux opens OmniChat from anywhere. Where the system keeps that combination for itself (Spotlight on macOS, for example), use `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS)
 - **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux. On Windows an older copy never takes the shortcut from a newer one
 - On macOS, use `Cmd` wherever this page says `Ctrl`
-- Keep running in the tray (Windows and macOS), or pin the window on top
+- Keep running in the tray (Windows and macOS), or pin the window on top. Closing the window offers **Minimize to tray** or **Quit**
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
 - **One-click updates:** the **Update** button downloads the new release from GitHub, checks its SHA-256 and restarts into it on Windows, macOS and Linux. The `.deb` install asks for your password. A copy that cannot replace itself, such as one run from the disk image, opens the releases page instead
 
@@ -213,6 +224,9 @@ Electron and electron-builder, plain HTML, CSS and JavaScript (no framework), Pu
 OmniChat/
   main.js            window, loopback server, popups, permissions
   preload.js         window controls over IPC
+  keys.js            holds API keys outside the page
+  workspace.js       files for the workspace panel
+  window-size.js     fits the window and text to the screen
   updater.js         self-update for all platforms
   shortcuts.js       desktop and menu shortcuts
   agent.js           model tools, permissions and MCP
@@ -234,6 +248,9 @@ OmniChat/
     markdown.js      rendering and sanitizing
     appearance.js    theming and motion
     store.js         localStorage persistence
+    tools.js         tool loop and web searches for models
+    workspace.js     the workspace panel
+    whats-new.js     what changed, shown after an update
     extras.js        toolbox, prompts, backup, updates
     documents.js     PDF, Word and folder reading
     voice.js         recording and transcription
@@ -243,13 +260,14 @@ OmniChat/
     styles.css
   test/              app and launch tests run by GitHub Actions
   assets/icon.png
-  docs/              screenshot and showcase
+  docs/              website, screenshot and showcase
 ```
 
 ## Privacy and limitations
 
 - Chats, projects, settings and API keys are stored on your computer, as are the copies kept for **Undo**.
 - With a local model, your messages stay on your computer. Web search and other tools still use the internet if the model calls them.
+- The app's page never holds your API keys, only a stand-in: the real key is added as a request leaves, and only to that provider.
 - API keys are **encrypted** with Windows DPAPI, the macOS Keychain or the Linux keyring, and keys saved by an older version are encrypted on the first start. Linux without a keyring stores them as plain text. macOS may ask for Keychain access again after an update, because the builds are not signed with a developer certificate. The Puter.js script runs in a sandboxed frame on a separate origin, so it cannot read your chats or keys or use the tools. It still receives what you send to Puter models. Use keys with spending limits.
 - Prompts and attachments are sent to the provider that serves the selected model.
 - Reply costs are estimates from text length and list prices, not Puter's billing.
