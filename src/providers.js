@@ -20,12 +20,14 @@ const PROVIDERS = {
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const OLLAMA_URL = 'http://localhost:11434';
+// Ollama's address as set by the user, without the parts people often add.
+export const ollamaBase = (address) => (address || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
 
 // Models found on this computer's Ollama, if it is running.
 let local = [];
 export async function loadOllama(address = OLLAMA_URL) {
   try {
-    const response = await fetch(`${address.replace(/\/+$/, '').replace(/\/v1$/, '')}/api/tags`, { signal: AbortSignal.timeout(3000) });
+    const response = await fetch(`${ollamaBase(address)}/api/tags`, { signal: AbortSignal.timeout(3000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     local = ((await response.json()).models || []).map((m) => m.name).filter((name) => !/embed|minilm/i.test(name)).sort();
     return { running: true, models: local };
@@ -38,7 +40,7 @@ export async function loadOllama(address = OLLAMA_URL) {
 // Loading a model into memory can take a while, so it starts when the model is
 // picked instead of with the first message.
 export async function warmOllama(address, model, onLoading) {
-  const base = (address || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+  const base = ollamaBase(address);
   try {
     const { models = [] } = await (await fetch(`${base}/api/ps`, { signal: AbortSignal.timeout(3000) })).json();
     if (models.some((m) => m.name === model)) return false;
@@ -537,7 +539,7 @@ function dispatch(entry, settings, request) {
     case 'custom':
       return streamOpenAI({ ...request, base: settings.customBase.trim(), key: settings.customKey.trim() });
     case 'ollama':
-      return streamOllama({ ...request, base: (settings.ollamaUrl || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '') });
+      return streamOllama({ ...request, base: ollamaBase(settings.ollamaUrl) });
     default:
       return streamOpenAI({ ...request, base: PROVIDERS[entry.provider].base, key: settings[`${entry.provider}Key`].trim() });
   }
@@ -598,6 +600,11 @@ export function fit(messages, tools, room) {
 
 // How much each model has been found to take, so the next request fits at once.
 const rooms = new Map();
+
+// A new key or plan may allow more, so what was learned about the old is dropped.
+export function forgetLimits() {
+  [paces, replies, rooms].forEach((learned) => learned.clear());
+}
 
 // The share of a refused request that would have been accepted, with some to spare.
 export function share(message) {
@@ -671,10 +678,10 @@ const pause = (ms, signal) => abortable(new Promise((resolve) => setTimeout(reso
 
 // Asks a local model which kind of help a message needs. Its reply is held to
 // the listed choices, so even a small model cannot wander. Null when it fails.
-export async function chooseRoute(model, message, choices, signal, base = OLLAMA_URL) {
+export async function chooseRoute(address, model, message, choices, signal) {
   const names = Object.keys(choices);
   try {
-    const response = await fetch(`${base}/api/chat`, {
+    const response = await fetch(`${ollamaBase(address)}/api/chat`, {
       method: 'POST',
       signal: AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])]),
       body: JSON.stringify({

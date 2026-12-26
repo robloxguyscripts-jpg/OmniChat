@@ -2,7 +2,7 @@ import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
 import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, needsTools, likelyTools, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
-import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute } from './providers.js';
+import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute, forgetLimits } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
 import { initLibrary, openLibrary } from './ollama-library.js';
@@ -12,7 +12,7 @@ import { ACCENTS, BACKGROUNDS, HEX, accentColour, applyAppearance, slidePill, se
 import { initCanvas, openCanvas, runInWindow, canvasKind, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
-import { initExtras, openToolbox } from './extras.js';
+import { initExtras, openToolbox, applyNative } from './extras.js';
 import { initSpotify } from './spotify.js';
 import { TEXT_EXTENSIONS, IMAGE_TYPES, MAX_TEXT_CHARS, supportsImages, extensionOf, withFiles } from './files.js';
 
@@ -49,6 +49,7 @@ const QUICK_REPLIES = ['Tell me more', 'Say it more simply', 'What do you think?
 const MAX_ATTACHMENTS = 6;
 
 let chats = store.loadChats();
+const usedBefore = store.usedBefore();
 let settings = store.loadSettings();
 if (store.lockedKeys().length) setTimeout(() => toast('A saved API key could not be decrypted. Enter it again in Settings.'), 1500);
 const prefs = store.loadPrefs();
@@ -175,15 +176,13 @@ function toggleModelMenu(open, slot = 'A') {
 
 const closeMenus = () => Object.keys(SLOTS).forEach((slot) => toggleModelMenu(false, slot));
 
+// The model button's tooltip: its full name, or why it cannot answer now.
 function updateStatus() {
   const models = prefs.arena ? [currentModel(), modelB()] : [currentModel()];
-  let state = 'ready';
-  let label = 'Ready';
-  if (streams.size) [state, label] = ['busy', 'Generating'];
-  else if (!navigator.onLine && models.some((m) => !['custom', 'ollama'].includes(m.provider))) [state, label] = ['off', 'Offline'];
-  else if (!window.puter?.ai && models.some((m) => m.provider === 'puter')) [state, label] = ['off', 'Puter.js not loaded'];
-  // Only trouble is shown, on the model it concerns.
-  $('#modelPill').title = state === 'off' ? label : '';
+  let trouble = '';
+  if (!navigator.onLine && models.some((m) => !['custom', 'ollama'].includes(m.provider))) trouble = 'Offline';
+  else if (!window.puter?.ai && models.some((m) => m.provider === 'puter')) trouble = 'Puter.js not loaded';
+  $('#modelPill').title = trouble || currentModel().model;
 }
 
 function setArena(on) {
@@ -713,7 +712,7 @@ async function run(chat, reply, entry, { only, background } = {}) {
     const tight = entry.provider === 'groq';
     const allowed = only ? offered.filter((t) => only.includes(t.name)) : keyed && !needsTools(asked) ? [] : offered;
     const tools = entry.provider === 'ollama' && !only
-      ? await unlessStopped(routeTools(asked, allowed, (choices) => chooseRoute(entry.model, asked, choices, signal)), signal)
+      ? await unlessStopped(routeTools(asked, allowed, (choices) => chooseRoute(settings.ollamaUrl, entry.model, asked, choices, signal)), signal)
       : allowed;
     const plain = entry.provider === 'ollama' && !wantsCode(asked, chat.messages[chat.messages.indexOf(reply) - 2]?.content);
     if (plain) {
@@ -837,6 +836,7 @@ async function run(chat, reply, entry, { only, background } = {}) {
       const result = call.broken || !tools.some((t) => t.name === call.name)
         ? { ok: false, output: unfinished ? 'Your tool call was cut off at the length limit and did not run. Send a shorter one: write a long file in several write_file calls, using "append": true after the first.' : call.broken ? 'The tool call was not valid JSON. Send it again.' : `The tool ${call.name} is not available here. Use only the listed tools.` }
         : await unlessStopped(window.omni.agent.call(call.name, call.args), signal).catch((error) => {
+          if (signal.aborted) window.omni.agent.cancel(); // ends the command itself too
           Object.assign(done, { ok: false, output: 'Stopped' });
           throw error;
         });
@@ -1125,7 +1125,7 @@ async function addFiles(files) {
         if (file.size > MAX_TEXT_CHARS * 4) throw new Error('too large');
         const text = await file.text();
         if (text.length > MAX_TEXT_CHARS) throw new Error('too large');
-        if (text.includes('\\0')) throw new Error('binary');
+        if (text.includes('\0')) throw new Error('binary');
         attachments.push({ id: store.uid(), name: file.name, text });
       } else if (DOCUMENT_EXTENSIONS.includes(extensionOf(file.name))) {
         attachments.push({ id: store.uid(), name: file.name, text: await readDocument(file) });
@@ -1258,16 +1258,13 @@ function setDrawer(open) {
 
 const isOpen = (selector) => $(selector).classList.contains('open');
 
+// Every dialog has the class "overlay". These two ask something, and are only
+// closed by answering.
+const QUESTIONS = '#keyringOverlay, #closeOverlay';
+const openDialogs = () => [...document.querySelectorAll('.overlay.open')].filter((el) => !el.matches(QUESTIONS));
+
 function closeOverlays() {
-  $('#paletteOverlay').classList.remove('open');
-  $('#settingsOverlay').classList.remove('open');
-  $('#catalogOverlay').classList.remove('open');
-  $('#toolOverlay').classList.remove('open');
-  $('#projectOverlay').classList.remove('open');
-  $('#ollamaOverlay').classList.remove('open');
-  $('#zstdOverlay').classList.remove('open');
-  $('#newsOverlay').classList.remove('open');
-  $('#wsOverlay').classList.remove('open');
+  openDialogs().forEach((el) => el.classList.remove('open'));
   retryId = null;
   setDrawer(false);
   closeMenus();
@@ -1432,8 +1429,11 @@ function saveSettings(event) {
     return next[field] && next[field] !== settings[field];
   });
   const before = new Set(listModels(settings).map((m) => m.id));
-  settings = next;
-  if (!store.saveSettings(settings)) return toast('Settings could not be saved: local storage is full.');
+  const saved = store.saveSettings(next);
+  settings = saved.settings;
+  forgetLimits();
+  if (saved.failed === 'space') return toast('Settings could not be saved: local storage is full.');
+  if (saved.failed === 'keys') return toast('The key could not be stored safely, so it was not saved. Try again after restarting OmniChat.');
   closeOverlays();
   const models = listModels(settings);
   const listed = (id) => models.some((m) => m.id === id);
@@ -1767,7 +1767,7 @@ $('#attachments').addEventListener('click', (event) => {
   renderAttachments();
 });
 document.addEventListener('paste', (event) => {
-  if (['#settingsOverlay', '#paletteOverlay', '#catalogOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay'].some(isOpen)) return;
+  if (document.querySelector('.overlay.open')) return;
   const files = [...(event.clipboardData?.files || [])];
   if (!files.length) return; // plain text pastes normally
   event.preventDefault();
@@ -1872,7 +1872,7 @@ document.addEventListener('keydown', (event) => {
   } else if (event.key === 'Escape') {
     if (isOpen('#keyringOverlay')) $('#keyringLater').click();
     else if (isOpen('#closeOverlay')) closeChoice('cancel');
-    else if (['#paletteOverlay', '#catalogOverlay', '#settingsOverlay', '#toolOverlay', '#projectOverlay', '#ollamaOverlay', '#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
+    else if (openDialogs().length || ['#projectMenu', '#modelMenu', '#modelMenuB', '#drawer'].some(isOpen)) {
       closeOverlays();
       toggleProjectMenu(false);
       $('#input').focus();
@@ -1937,7 +1937,7 @@ const closeChoice = (choice) => {
   if (choice !== 'cancel' && $('#closeRemember').checked) {
     prefs.onClose = choice;
     persistPrefs();
-    window.omni.configure({ hotkey: prefs.hotkey, onClose: choice, ask: prefs.askHotkey });
+    applyNative();
   }
   window.omni.answerClose(choice);
 };
@@ -1983,7 +1983,7 @@ initLibrary({
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
 applyMode();
 initWorkspace(toast, { prefs, persistPrefs });
-showWhatsNew(prefs, persistPrefs);
+showWhatsNew(prefs, persistPrefs, usedBefore);
 // An Ollama set up from the app needs a moment to start before it can load.
 setTimeout(() => warm(prefs.model), 3000);
 window.omni?.onAsk(({ text, note }) => {
@@ -2027,7 +2027,7 @@ initExtras({
   settings: () => settings,
   restore(incoming, nextPrefs, keys, projects) {
     streams.forEach((s) => s.controller.abort());
-    mergeProjects(projects);
+    if (!mergeProjects(projects)) return toast('Not enough local storage for that backup.');
     const byId = new Map(chats.map((c) => [c.id, c]));
     for (const chat of incoming) {
       if (!byId.has(chat.id) || chat.updatedAt > byId.get(chat.id).updatedAt) byId.set(chat.id, chat);
@@ -2036,7 +2036,7 @@ initExtras({
     if (!store.saveChats(chats)) return toast('Not enough local storage for that backup.');
     Object.assign(prefs, nextPrefs);
     persistPrefs();
-    if (keys) store.saveSettings((settings = { ...settings, ...keys }));
+    if (keys && store.saveSettings({ ...settings, ...keys }).failed) return toast('The chats were restored, but the API keys could not be stored.');
     location.reload();
   }
 });

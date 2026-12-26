@@ -77,7 +77,16 @@ export function initVoice({ button, bars, onText, toast, device }) {
     if (starting) return;
     if (session) return stop();
     starting = true;
-    await start();
-    starting = false;
+    try {
+      await start();
+    } catch (error) {
+      console.warn('Recording failed', error);
+      session?.media.getTracks().forEach((track) => track.stop());
+      session?.audio?.close();
+      session = null;
+      toast('Recording could not start. Try again, or pick another microphone in Toolbox, App.');
+    } finally {
+      starting = false;
+    }
   });
 }

@@ -1,6 +1,6 @@
 // Every model on ollama.com, searchable, with a Download button for each size.
 import { escapeHtml } from './markdown.js';
-import { loadOllama, OLLAMA_URL } from './providers.js';
+import { loadOllama, ollamaBase } from './providers.js';
 
 const $ = (selector) => document.querySelector(selector);
 const downloads = new Map(); // model name -> { controller, percent }
@@ -11,7 +11,7 @@ let local = { running: false, models: [] };
 let problem = '';
 let setup = ''; // progress text while Ollama is being downloaded
 
-const address = () => (app.settings().ollamaUrl || OLLAMA_URL).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+const address = () => ollamaBase(app.settings().ollamaUrl);
 const installed = (name) => local.models.includes(name.includes(':') ? name : `${name}:latest`);
 const billions = (size) => size.split('x').reduce((total, part) => total * (parseFloat(part.replace(/^e/, '')) || 1), 1) / (size.endsWith('m') ? 1000 : 1);
 

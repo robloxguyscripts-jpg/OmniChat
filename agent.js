@@ -6,7 +6,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const net = require('node:net');
 const { spawn } = require('node:child_process');
+const jsonFile = require('./json-file');
+const { isPrivate } = require('./webguard');
 
 const MODES = ['off', 'read', 'review', 'auto', 'full'];
 const DEFAULT_MODE = 'review';
@@ -237,8 +240,7 @@ const plain = (html) => decode(html
 function publicUrl(value) {
   const url = new URL(value);
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const local = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || !/[.:]/.test(host)
-    || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || /^(::1?$|f[cd]|fe80|::ffff:)/.test(host);
+  const local = /(^|\.)(localhost|local)$/.test(host) || !/[.:]/.test(host) || (net.isIP(host) && isPrivate(host));
   if (!/^https?:$/.test(url.protocol) || local) throw new Error('Only public http and https addresses can be read.');
   return url.href;
 }
@@ -539,19 +541,36 @@ function parseServers(text) {
     if (!/^[\w-]{1,32}$/.test(name) || typeof server?.command !== 'string' || (server.args && !Array.isArray(server.args))) {
       throw new Error(`Server "${name}" needs a short name, a "command", and "args" as a list.`);
     }
+    const env = server.env ?? {};
+    if (typeof env !== 'object' || Array.isArray(env) || Object.values(env).some((value) => !['string', 'number', 'boolean'].includes(typeof value))) {
+      throw new Error(`"env" of server "${name}" has to be a list of names and values.`);
+    }
   }
   return servers;
 }
 
+// What the approval window says about a server. Its environment can change what
+// really runs, so it is shown too, without giving away keys.
+function describeServer([name, { command, args = [], env = {} }]) {
+  const secret = /key|token|secret|pass|auth|cred/i;
+  return [`${name}: ${[command, ...args].join(' ')}`, ...Object.entries(env).map(([key, value]) => `    ${key}=${secret.test(key) ? '(hidden)' : value}`)].join('\n');
+}
+
+// Files that run something when they are opened.
+const PROGRAM = /\.(exe|com|bat|cmd|msi|msc|ps1|vbs?|vbe|jse?|wsf|wsh|hta|scr|pif|cpl|lnk|url|reg|jar|pyw?|sh|command|tool|workflow|app|pkg|dmg|desktop|appimage|run|deb|rpm)$/i;
+function startsProgram(file) {
+  if (PROGRAM.test(file)) return true;
+  if (process.platform === 'win32') return false;
+  const found = fs.statSync(file, { throwIfNoEntry: false });
+  return !!found?.isFile() && (found.mode & 0o111) !== 0;
+}
+
 // ask(details) shows the approval window and resolves true or false.
 function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath }) {
-  let state = { mode: DEFAULT_MODE, workspace: home, servers: '' };
-  try {
-    state = { ...state, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
-  } catch { /* first run */ }
+  const state = { mode: DEFAULT_MODE, workspace: home, servers: '', ...jsonFile.load(file) };
   if (!MODES.includes(state.mode)) state.mode = DEFAULT_MODE;
   const clients = new Map();
-  const save = () => fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const save = () => jsonFile.save(file, state);
   const close = () => { clients.forEach((c) => c.close()); clients.clear(); };
 
   // Real location, so a link inside the workspace cannot lead out of it.
@@ -652,6 +671,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       await allow(state.mode === 'review' || !inside, { title: before === null ? 'Create a file' : 'Change a file', text: full, before, after: content, ...codeFile(full, inside, content) });
       // A replaced file is kept, so no change loses anything.
       made.undo = snapshot(backups, [full]);
+      if (before !== null && !made.undo) throw new Error('No copy of the old file could be kept, so it was not changed. The disk may be full.');
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, content);
       return `Wrote ${given.length} characters to ${full}, which now has ${content.length}.`;
@@ -673,8 +693,9 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       }
       await allow(true, { title: 'Run a command', text, risk: shown });
       made.undo = snapshot(backups, targets);
+      const unkept = targets.length && canCopy(targets) && !made.undo ? '\n[No copy could be kept, so this cannot be undone.]' : '';
       const result = await shell(text, full);
-      return `Exit code ${result.code}\n${result.output}`;
+      return `Exit code ${result.code}\n${result.output}${unkept}`;
     },
     async open({ target }, made) {
       changes();
@@ -692,7 +713,9 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
         return `Shown in OmniChat, where it can be run: ${full}`;
       }
       if (fs.existsSync(full)) {
-        await allow(true, { title: inside ? 'Open a file' : 'Open a file outside the workspace', text: full });
+        await allow(true, startsProgram(full)
+          ? { title: 'Run a program', text: full, risk: { level: 'high', reason: 'Opening this file runs it on your computer' } }
+          : { title: inside ? 'Open a file' : 'Open a file outside the workspace', text: full });
         const failure = await openPath(full);
         if (failure) throw new Error(failure);
         return `Opened ${full}`;
@@ -763,7 +786,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     }
     if (typeof change.servers === 'string' && change.servers !== state.servers) {
       const parsed = parseServers(change.servers);
-      const lines = Object.entries(parsed).map(([n, s]) => `${n}: ${[s.command, ...(s.args || [])].join(' ')}`);
+      const lines = Object.entries(parsed).map(describeServer);
       if (!lines.length || await ask({ title: 'Start these MCP servers?', text: lines.join('\n') })) {
         state.servers = change.servers;
         close();

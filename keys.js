@@ -3,7 +3,7 @@
 // API keys live here, in the main process. The page only ever holds a stand-in
 // ("omni-key:geminiKey"); the real key is put into a request as it leaves, and
 // only when it is going to that key's own provider.
-const fs = require('node:fs');
+const jsonFile = require('./json-file');
 const vault = require('./vault');
 
 const STAND_IN = 'omni-key:';
@@ -25,15 +25,8 @@ const originOf = (url) => {
 };
 
 function createKeys({ file, seal = vault.seal, open = vault.open }) {
-  let saved = {};
-  try {
-    saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch { /* none yet */ }
-
-  function write() {
-    fs.writeFileSync(`${file}.new`, JSON.stringify(saved), { mode: 0o600 });
-    fs.renameSync(`${file}.new`, file);
-  }
+  const saved = jsonFile.load(file);
+  const write = () => jsonFile.save(file, saved);
 
   // Without a system keyring the key is kept as it is, readable by this user only.
   function put(name, key, base) {

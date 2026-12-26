@@ -64,7 +64,7 @@ function write(root, name, text, changed, keep) {
   if (now && now.mtimeMs !== changed) throw new Error('The file changed on disk. Close its tab and open it again.');
   // The text box turns Windows line endings into plain ones; they are put back.
   const windows = now && fs.readFileSync(full, 'utf8').includes('\r\n');
-  keep?.(full);
+  if (keep && !keep(full) && now) throw new Error('No copy of the old file could be kept, so it was not saved. The disk may be full.');
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, windows ? String(text).replace(/\r?\n/g, '\r\n') : String(text));
   return { changed: fs.statSync(full).mtimeMs };

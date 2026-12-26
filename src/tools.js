@@ -62,10 +62,7 @@ export function likelyTools(tools, text, room) {
 // Gives up waiting the moment Stop is pressed.
 export function unlessStopped(promise, signal) {
   return new Promise((resolve, reject) => {
-    const stop = () => {
-      window.omni?.agent?.cancel();
-      reject(new Error('Stopped'));
-    };
+    const stop = () => reject(new Error('Stopped'));
     if (signal.aborted) return stop();
     signal.addEventListener('abort', stop, { once: true });
     Promise.resolve(promise).then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));

@@ -799,8 +799,7 @@ async function installUpdate(win) {
 }
 handleWindowControl('update:install', installUpdate);
 
-ipcMain.handle('app:configure', (event, options) => {
-  if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) return null;
+handleWindowControl('app:configure', (_win, options) => {
   // A hidden window comes back on opening OmniChat again, even with no tray shown.
   onClose = ['tray', 'quit'].includes(options?.onClose) ? options.onClose : 'ask';
   globalShortcut.unregisterAll();

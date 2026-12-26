@@ -126,8 +126,9 @@ function remove() {
     button.querySelector('span').textContent = 'Click again to delete';
     return;
   }
-  projects = projects.filter((p) => p.id !== draft.id);
-  store.saveProjects(projects);
+  const left = projects.filter((p) => p.id !== draft.id);
+  if (!store.saveProjects(left)) return app.toast('The folder could not be deleted: local storage is full.');
+  projects = left;
   app.chats().forEach((chat) => { if (chat.project === draft.id) delete chat.project; });
   app.persist();
   app.closeOverlays();

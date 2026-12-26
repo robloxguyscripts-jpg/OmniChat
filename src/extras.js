@@ -76,7 +76,7 @@ function renderTool() {
     body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
         <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${{ darwin: 'Cmd', linux: 'Super' }[window.omni?.platform] || 'Alt'}+Space</label>
         <label class="check"><input type="checkbox" data-pref="askHotkey" ${prefs.askHotkey ? 'checked' : ''}>Highlight text anywhere, then press ${window.omni?.platform === 'darwin' ? 'Option' : 'Alt'}+Shift+Space to ask about it</label>
-        <label class="check" ${window.omni?.platform === 'linux' ? 'hidden' : ''}><input type="checkbox" data-pref="keepInTray" ${prefs.keepInTray ? 'checked' : ''}>Keep running in the tray when I close the window</label>
+        <label class="pick" ${window.omni?.platform === 'linux' ? 'hidden' : ''}>When I close the window<select data-on-close>${Object.entries({ ask: 'Ask me', tray: 'Keep running in the tray', quit: 'Quit' }).map(([value, label]) => `<option value="${value}" ${prefs.onClose === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
         <span id="hotkeyNote"></span></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-frame-corners"></i>Size</strong>
         <label class="pick">Text and controls<select data-size>${Object.entries({ auto: 'Auto (fits your screen)', small: 'Small', normal: 'Normal', large: 'Large', custom: 'Custom' }).map(([value, label]) => `<option value="${value}" ${prefs.uiSize === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
@@ -203,11 +203,8 @@ function bindKeyring() {
 
 /* ---------- native options ---------- */
 
-// "Keep running in the tray" from earlier versions carries over.
-const onClose = () => app.prefs.onClose || (app.prefs.keepInTray ? 'tray' : 'ask');
-
-async function applyNative() {
-  const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, onClose: onClose(), ask: app.prefs.askHotkey });
+export async function applyNative() {
+  const result = await window.omni?.configure({ hotkey: app.prefs.hotkey, onClose: app.prefs.onClose, ask: app.prefs.askHotkey });
   if ((app.prefs.hotkey && result && !result.hotkeyOk) || (app.prefs.askHotkey && result && !result.askOk)) app.toast('A global shortcut is taken by another program.');
 }
 
@@ -472,6 +469,11 @@ export async function initExtras(hooks) {
       return;
     }
     if ('size' in event.target.dataset) return setSize(event.target.value, app.prefs.uiScale);
+    if ('onClose' in event.target.dataset) {
+      app.prefs.onClose = event.target.value;
+      app.persistPrefs();
+      return applyNative();
+    }
     if ('mic' in event.target.dataset) {
       app.prefs.mic = event.target.value;
       return app.persistPrefs();

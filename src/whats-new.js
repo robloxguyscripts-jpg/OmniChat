@@ -2,10 +2,9 @@
 import { renderMarkdown } from './markdown.js';
 
 const RELEASE = 'https://api.github.com/repos/robloxguyscripts-jpg/OmniChat/releases/tags/v';
-// Read before anything is saved: a new install has no changes to be told about.
-const returning = Object.keys(localStorage).some((key) => key.startsWith('omnichat.'));
 
-export async function showWhatsNew(prefs, persist, used = returning) {
+// used is false on a new install, which has no changes to be told about.
+export async function showWhatsNew(prefs, persist, used) {
   const version = await window.omni?.version();
   if (!version || prefs.seenVersion === version) return;
   const seen = () => {

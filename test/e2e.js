@@ -364,6 +364,17 @@ async function run(win) {
     const big='Result of a (worked):\\n'+'x'.repeat(9000);const short=compact([{role:'user',content:big},{role:'user',content:big},{role:'user',content:big},{role:'user',content:big}]);
     return first.name==='a' && more.length===1 && more[0].name==='b' && short[0].content.length<3000 && short[1].content===big && short[3].content===big`) === true);
 
+  // Escape closes whichever dialog is open, and leaves a running reply alone.
+  check('Escape closes every dialog', await js(`const left=[];for(const d of $$('.overlay')){if(['dropOverlay','closeOverlay','keyringOverlay'].includes(d.id))continue;d.classList.add('open');document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(d.classList.contains('open')){left.push(d.id);d.classList.remove('open');}}return left.length===0 || left`));
+  check('code that mentions a null character can be attached', await js(`const give=async(text)=>{const t=new DataTransfer();t.items.add(new File([text],'a.py',{type:'text/x-python'}));document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:t,bubbles:true}));await wait(400);const n=$$('#attachments figure').length;$$('#attachments figure button').forEach((b)=>b.click());return n;};return [await give('end = '+String.fromCharCode(34,92,48,34)),await give('a'+String.fromCharCode(0)+'b')].join()`) === '1,0');
+  // A key that cannot be stored is never left in the page's storage.
+  keysBroken = true;
+  const lost = await js(`const s=await import('/src/store.js');const before=localStorage.getItem('omnichat.settings');const r=s.saveSettings({...s.DEFAULT_SETTINGS,openaiKey:'typed-secret'});const kept=localStorage.getItem('omnichat.settings');if(before)localStorage.setItem('omnichat.settings',before);else localStorage.removeItem('omnichat.settings');return {failed:r.failed,used:r.settings.openaiKey,leaked:kept.includes('typed-secret')}`);
+  keysBroken = false;
+  check('a key that cannot be stored safely is not saved, and it says so', lost.failed === 'keys' && lost.used === '' && !lost.leaked || lost);
+  check('damaged stored options fall back, and the old tray option carries over', await js(`const s=await import('/src/store.js');const was=localStorage.getItem('omnichat.prefs');localStorage.setItem('omnichat.prefs',JSON.stringify({prompts:'x',fontSize:16,votes:null,keepInTray:true}));const p=s.loadPrefs();localStorage.setItem('omnichat.prefs',was);return Array.isArray(p.prompts) && p.fontSize===16 && typeof p.votes==='object' && p.votes!==null && p.onClose==='tray' && !('keepInTray' in p) || p`));
+  check('what happens on closing is one setting', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(200);const s=$('[data-on-close]');s.value='quit';s.dispatchEvent(new Event('change',{bubbles:true}));const saved=JSON.parse(localStorage.getItem('omnichat.prefs')).onClose;s.value='ask';s.dispatchEvent(new Event('change',{bubbles:true}));$('#toolClose').click();return saved`) === 'quit');
+
   // The Spotify player: away until Spotify opens, then shows and controls it.
   if (process.platform === 'linux') {
     check('Linux says Spotify is not supported', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const t=$('#toolBody').textContent;$('#toolClose').click();return !$('.spotify') && t.includes('Linux is not supported')`));
@@ -603,7 +614,7 @@ async function run(win) {
   check('a local model chooses between answer, web, computer and MCP', await js(`const {routeTools}=await import('/src/tools.js');const {chooseRoute}=await import('/src/providers.js');
     const all=['web_search','run_command','calc__add'].map((name)=>({name,description:''}));const got=async(t,r)=>(await routeTools(t,all,async()=>r)).map((x)=>x.name).join();
     const real=window.fetch;let sent;window.fetch=async(u,o)=>{sent=JSON.parse(o.body);return new Response(JSON.stringify({message:{content:'{"route":"mcp"}'}}))};
-    const route=await chooseRoute('m','add 2 and 3',{answer:'a',mcp:'b'});window.fetch=real;
+    const route=await chooseRoute('','m','add 2 and 3',{answer:'a',mcp:'b'});window.fetch=real;
     return route==='mcp' && sent.format.properties.route.enum.join()==='answer,mcp'
       && await got('tallest mountain?','web')==='web_search' && await got('make a folder','computer')==='run_command' && await got('2 plus 3','mcp')==='calc__add'
       && await got('tell me about cats','answer')==='' && await got('hi','web')==='' && await got('whos us president','answer')==='web_search'
@@ -783,6 +794,14 @@ async function fixtures() {
   fs.writeFileSync(path.join(T, 't.pdf'), pdf);
 }
 setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 420000);
+// A key store that can be made to fail, as a full disk would.
+const keyStore = require(path.join(root, 'keys.js'));
+const { createKeys } = keyStore;
+let keysBroken = false;
+keyStore.createKeys = (options) => {
+  const keys = createKeys(options);
+  return { ...keys, set: (...given) => { if (keysBroken && given[1]) throw new Error('no room'); return keys.set(...given); } };
+};
 // Spotify is played by a stand-in, so nobody's music is touched.
 const music = { supported: true, running: false, playing: true, title: '<b>Song</b>', artist: 'Band', position: 30, duration: 120, asked: [] };
 require(path.join(root, 'spotify.js')).createSpotify = () => ({

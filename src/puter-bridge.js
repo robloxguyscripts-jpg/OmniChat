@@ -94,7 +94,11 @@ addEventListener('message', (event) => {
   if (!request) return;
   waiting.delete(data.id);
   if (data.ok) request.resolve(data.value);
-  else request.reject(data.error?.thrown ? Object.assign(new Error(data.error.message), data.error) : data.error);
+  else {
+    // Always a real Error, whatever Puter threw, with what it said kept on it.
+    const said = data.error && typeof data.error === 'object' ? data.error : { message: String(data.error || '') };
+    request.reject(Object.assign(new Error(said.message || said.error?.message || 'Puter could not answer.'), said));
+  }
 });
 
 // Closing gives up on what was waiting for the sign-in, and clears Puter's dialog.

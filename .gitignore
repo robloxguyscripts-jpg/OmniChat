@@ -19,3 +19,6 @@ out/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Code health tool: local state
+.desloppify/

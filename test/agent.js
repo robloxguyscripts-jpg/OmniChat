@@ -219,6 +219,23 @@ app.whenReady().then(async () => {
     check('read only changes nothing', !(await call('write_file', { path: 'r.txt', content: 'x' })).ok && !(await call('run_command', { command: 'echo hi' })).ok && (await agent.list()).length === 4);
     await agent.set({ mode: 'off' });
     check('off means no tools', (await agent.list()).length === 0 && !(await call('read_file', { path: 'hello.txt' })).ok);
+    // Opening a file that runs is asked about as what it is.
+    const shownAs = [];
+    const opener = createAgent({ file: path.join(root, 'opener.json'), home, backups: root, fetcher: null, openPath: async () => '', ask: async (details) => { shownAs.push(details); return true; } });
+    for (const name of ['go.bat', 'notes.txt']) {
+      fs.writeFileSync(path.join(home, name), 'x');
+      await opener.call('open', { target: name });
+    }
+    check('opening a program is asked about as running it', shownAs[0].title === 'Run a program' && shownAs[0].risk.level === 'high' && shownAs[1].title === 'Open a file' && !shownAs[1].risk || shownAs);
+    shownAs.length = 0;
+    await opener.set({ servers: JSON.stringify({ mcpServers: { box: { command: 'node', args: ['--version'], env: { NODE_OPTIONS: '--no-warnings', API_KEY: 'hush' } } } }) });
+    opener.close();
+    check('a server is shown with its environment, without its keys', shownAs[0].text.includes('NODE_OPTIONS=--no-warnings') && shownAs[0].text.includes('API_KEY=(hidden)') && !shownAs[0].text.includes('hush') || shownAs);
+    check('an environment that is not a list is refused', await opener.set({ servers: '{"box":{"command":"node","env":"A=1"}}' }).then(() => false, (error) => /"env"/.test(error.message)));
+    // A settings file that cannot be read is set aside, not written over.
+    fs.writeFileSync(path.join(root, 'broken.json'), '{"mode": "fu');
+    createAgent({ file: path.join(root, 'broken.json'), home, backups: root, ask: async () => true });
+    check('an unreadable settings file is kept aside', fs.readFileSync(path.join(root, 'broken.json.corrupt'), 'utf8') === '{"mode": "fu');
     check('local addresses cannot be fetched', ['http://localhost:47615', 'http://127.0.0.1', 'http://192.168.1.1', 'file:///etc/passwd', 'http://[::1]/'].every((url) => { try { publicUrl(url); return false; } catch { return true; } }));
     agent.close();
 

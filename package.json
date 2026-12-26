@@ -32,6 +32,7 @@
       "agent.js",
       "vault.js",
       "keys.js",
+      "json-file.js",
       "keyring.js",
       "spotify.js",
       "runner.js",

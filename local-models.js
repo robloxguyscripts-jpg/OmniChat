@@ -39,15 +39,22 @@ function createLocalModels({ dir, download, system = true, missingZstd = lacksZs
     });
   }
 
-  let starting = null;
-  function start({ ownOnly = false } = {}) {
-    starting ||= (async () => {
+  let starting = null; // { ownOnly, done } of a start in progress
+  async function start({ ownOnly = false } = {}) {
+    if (starting) {
+      const pending = starting;
+      const started = await pending.done;
+      // One that only looked for the app's own copy does not answer for both.
+      if (started || ownOnly || !pending.ownOnly) return started;
+    }
+    const attempt = async () => {
       if (await running()) return true;
       if (system && !ownOnly && await serve('ollama')) return true;
       const file = own();
       return file ? serve(file) : false;
-    })().finally(() => { starting = null; });
-    return starting;
+    };
+    starting ||= { ownOnly, done: attempt().finally(() => { starting = null; }) };
+    return starting.done;
   }
 
   const status = async () => ({ running: await running(), downloaded: !!own(), busy: !!setting });
