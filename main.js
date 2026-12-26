@@ -43,6 +43,9 @@ const ROUTES = {
   '/src/app.js': 'src/app.js',
   '/src/providers.js': 'src/providers.js',
   '/src/dom.js': 'src/dom.js',
+  '/src/backup.js': 'src/backup.js',
+  '/src/updates.js': 'src/updates.js',
+  '/src/slash-menu.js': 'src/slash-menu.js',
   '/src/reply.js': 'src/reply.js',
   '/src/local-model.js': 'src/local-model.js',
   '/src/message-view.js': 'src/message-view.js',
@@ -678,8 +681,8 @@ handleWindowControl('files:write', inWorkspace((root, name, text, changed) => wo
   // The replaced file is kept, as for the model's own changes.
   (full) => snapshot(path.join(app.getPath('userData'), 'replaced-files'), [full]))));
 handleWindowControl('files:editors', () => workspace.editors().map((e) => e.name));
-handleWindowControl('files:open', inWorkspace((root, editor, name) => {
-  workspace.open(editor, root, name);
+handleWindowControl('files:open', inWorkspace((root, editor, files) => {
+  workspace.open(root, editor, Array.isArray(files) ? files.map(String) : []);
   return {};
 }));
 handleWindowControl('agent:list', () => getAgent().list());

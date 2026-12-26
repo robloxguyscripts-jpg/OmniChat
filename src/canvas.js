@@ -232,7 +232,7 @@ export function openCanvas(code, lang, run = false, ask = null) {
   if (run && kind === 'run') runCode();
 }
 
-export function initCanvas(prefs, savePrefs, copyText, toast, fix) {
+export function initCanvas({ prefs, persistPrefs, copy, toast, fix }) {
   notify = toast;
   mend = fix;
   $('#canvasRename').addEventListener('click', () => {
@@ -262,7 +262,7 @@ export function initCanvas(prefs, savePrefs, copyText, toast, fix) {
   });
   handle.addEventListener('lostpointercapture', () => {
     panel.classList.remove('resizing');
-    savePrefs();
+    persistPrefs();
   });
 
   $('#canvasTabs').addEventListener('click', (event) => {
@@ -289,7 +289,7 @@ export function initCanvas(prefs, savePrefs, copyText, toast, fix) {
   $('#canvasReload').addEventListener('click', () => (kind === 'run' ? runCode() : refresh()));
   window.omni?.code?.onProgress((text) => { if (getting && getting === $('#canvasStage .run')) show(`Downloading... ${text}`); });
   window.omni?.code?.onOutput(append);
-  $('#canvasCopy').addEventListener('click', (event) => copyText(event.currentTarget, $('#canvasCode').value));
+  $('#canvasCopy').addEventListener('click', (event) => copy(event.currentTarget, $('#canvasCode').value));
   $('#canvasClose').addEventListener('click', () => setCanvasOpen(false));
   $('#canvasApply').addEventListener('click', () => answerAsk(true));
   $('#canvasDecline').addEventListener('click', () => answerAsk(false));

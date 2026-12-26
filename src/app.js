@@ -520,13 +520,14 @@ function runInApp(reply, chat, written) {
 }
 
 // Opens a workspace file in the Canvas, running it when it is a program.
-async function showFile(file, run) {
+// mode: nothing shows the file, 'canvas' also runs it there, and 'ask' lets a
+// click choose between the Canvas and a run window.
+async function showFile(file, mode) {
   const result = await window.omni?.files?.read(file);
   if (!result || result.error) return toast(result?.error || 'The file could not be read.');
   const lang = file.split('.').pop().toLowerCase();
-  // A click asks where to run; a run the model asked for starts in the app.
-  if (run === 'ask' && canvasKind(lang) === 'run') return runInWindow(result.text, lang);
-  openCanvas(result.text, lang, !!run);
+  if (mode === 'ask' && canvasKind(lang) === 'run') return runInWindow(result.text, lang);
+  openCanvas(result.text, lang, !!mode);
 }
 
 function applyMode() {
@@ -1105,6 +1106,26 @@ $('#personaSelect').addEventListener('change', (event) => setPersona(event.targe
 /* ---------- start ---------- */
 
 $('#customPrompt').value = prefs.customPrompt;
+// One part failing to start must not stop the ones after it.
+function failedToStart(name, error) {
+  console.error(`${name} did not start`, error);
+  toast(`${name} did not start: ${error.message}`);
+}
+function start(name, run) {
+  try {
+    return run();
+  } catch (error) {
+    failedToStart(name, error);
+  }
+}
+// Puts text in the message box for the person to send.
+function compose(text) {
+  const input = $('#input');
+  input.value = text;
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+}
+
 $('#personaSelect').innerHTML = [...document.querySelectorAll('#personas button')].map((b) => `<option value="${b.dataset.persona}">${b.textContent}</option>`).join('');
 applyAppearance(prefs);
 initSpotlight();
@@ -1123,7 +1144,7 @@ initKeySettings({ prefs, settings: () => settings, useSettings: (next) => { sett
 initCatalogWindow({ prefs, persistPrefs, settings: () => settings, setModel, modelsChanged: renderModelPill, closeOverlays });
 initPalette({ commands, closeOverlays });
 initDrawer({ prefs, persistPrefs });
-initCanvas(prefs, persistPrefs, copy, toast, askToFix);
+start('The Canvas', () => initCanvas({ prefs, persistPrefs, copy, toast, fix: askToFix }));
 // A tool wants to write a code file: it is shown here first.
 window.omni?.onPropose?.((file) => openCanvas(file.content, file.path.split('.').pop().toLowerCase(), false, {
   label: `Write ${file.path.split(/[\\/]/).pop()} to your workspace?`, answer: (yes) => window.omni.answerProposal(file.id, yes)
@@ -1149,7 +1170,7 @@ window.omni?.onClosing?.(() => {
 $('#closeTray').addEventListener('click', () => closeChoice('tray'));
 $('#closeQuit').addEventListener('click', () => closeChoice('quit'));
 $('#closeCancel').addEventListener('click', () => closeChoice('cancel'));
-initVoice({
+start('Voice input', () => initVoice({
   button: $('#micBtn'),
   device: () => prefs.mic,
   bars: $('#bars'),
@@ -1160,7 +1181,7 @@ initVoice({
     autosize();
     updateSendButton();
   }
-});
+}));
 initProjects({
   openedProject: () => setMode('code'),
   prefs,
@@ -1172,17 +1193,17 @@ initProjects({
   activeChat,
   chats: () => chats
 });
-initLibrary({
+start('The Ollama library', () => initLibrary({
   toast,
   closeOverlays,
   settings: () => settings,
   changed: renderModelPill,
   use: (id) => { closeOverlays(); setModel(id); $('#input').focus(); }
-});
+}));
 loadOllama(settings.ollamaUrl).then(({ models }) => { if (models.length) renderModelPill(); });
 applyMode();
-initWorkspace(toast, { prefs, persistPrefs });
-showWhatsNew(prefs, persistPrefs, usedBefore);
+start('The workspace panel', () => initWorkspace({ toast, prefs, persistPrefs, compose }));
+start("What's new", () => showWhatsNew(prefs, persistPrefs, usedBefore));
 // An Ollama set up from the app needs a moment to start before it can load.
 setTimeout(() => warm(prefs.model), 3000);
 window.omni?.onAsk(({ text, note }) => {
@@ -1212,9 +1233,11 @@ if (window.omni?.platform === 'darwin') {
   document.querySelectorAll('[title*="Ctrl"]').forEach((el) => { el.title = el.title.replace('Ctrl', 'Cmd'); });
 }
 document.fonts.ready.then(renderPersona);
-initSpotify(prefs);
+const spotify = start('The Spotify player', () => initSpotify(prefs));
 initExtras({
   prefs,
+  spotify,
+  openCode: () => setMode('code'),
   persistPrefs,
   toast,
   stop: stopStream,
@@ -1238,5 +1261,5 @@ initExtras({
     if (keys && store.saveSettings({ ...settings, ...keys }).failed) return toast('The chats were restored, but the API keys could not be stored.');
     location.reload();
   }
-});
+}).catch((error) => failedToStart('The toolbox', error));
 $('#input').focus();

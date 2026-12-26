@@ -271,7 +271,7 @@ function noteWritten(turn, call, shown) {
   if (!append) turn.written = { lang: extension, code: content };
   if (RUNNABLE_FILE.test(path)) shown.file = String(path);
   const { linkedEditor } = app.prefs;
-  if (linkedEditor && window.omni.files) window.omni.files.openIn(linkedEditor, String(path));
+  if (linkedEditor && window.omni.files) window.omni.files.openIn(linkedEditor, [String(path)]);
 }
 
 /** Makes a call, shows it as a step of the reply, and queues what the model is told. */

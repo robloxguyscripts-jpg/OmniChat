@@ -25,7 +25,7 @@ contextBridge.exposeInMainWorld('omni', {
     read: (name) => ipcRenderer.invoke('files:read', name),
     write: (name, text, changed) => ipcRenderer.invoke('files:write', name, text, changed),
     editors: () => ipcRenderer.invoke('files:editors'),
-    openIn: (editor, name) => ipcRenderer.invoke('files:open', editor, name),
+    openIn: (editor, files) => ipcRenderer.invoke('files:open', editor, files),
     onChange: (listener) => ipcRenderer.on('files:changed', () => listener())
   },
   configure: (options) => ipcRenderer.invoke('app:configure', options),

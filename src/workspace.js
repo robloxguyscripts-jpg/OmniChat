@@ -119,9 +119,9 @@ export async function openWorkspace() {
   if (current && !open.has(current)) await show(current);
 }
 
-export function initWorkspace(tell, hooks) {
-  toast = tell;
+export function initWorkspace(hooks) {
   app = hooks;
+  toast = hooks.toast;
   const hide = () => $('#wsOverlay').classList.remove('open');
   window.omni?.files?.onChange(sync);
   $('#wsName').addEventListener('input', filter);
@@ -144,11 +144,8 @@ export function initWorkspace(tell, hooks) {
   });
   $('#wsAsk').addEventListener('click', () => {
     const file = open.get(current);
-    const box = $('#input');
-    box.value = `About ${current}:\n\`\`\`${current.split('.').pop()}\n${file.text}\n\`\`\`\n`;
-    box.dispatchEvent(new Event('input'));
     hide();
-    box.focus();
+    app.compose(`About ${current}:\n\`\`\`${current.split('.').pop()}\n${file.text}\n\`\`\`\n`);
   });
   $('#filesBtn').addEventListener('click', openWorkspace);
   $('#wsClose').addEventListener('click', hide);

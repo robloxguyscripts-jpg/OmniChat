@@ -174,11 +174,8 @@ export function initSpotify(prefs) {
     if (button?.dataset.spotify) look(button.dataset.spotify);
     if (button?.dataset.step) step(Number(button.dataset.step));
   });
-  // The switch in the toolbox saves itself first.
-  document.addEventListener('change', (event) => {
-    if (event.target.matches('[data-pref="spotify"]')) setTimeout(look);
-    if (event.target.matches('[data-pref="spotifyBeat"]')) setTimeout(() => { beat.retry(); listen(); });
-  });
   document.addEventListener('visibilitychange', listen);
   look();
+  // For the toolbox, after it has saved either switch.
+  return { shown: () => look(), beat: () => { beat.retry(); listen(); } };
 }

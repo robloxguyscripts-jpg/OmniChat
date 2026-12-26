@@ -1,15 +1,14 @@
-// Toolbox (prompts, backup, ranking, app options), the "/" prompt menu,
-// and the update check.
+// The toolbox: prompts, schedules, tool permissions, backup, ranking and app
+// options.
 import * as store from './store.js';
-import { escapeHtml } from './dom.js';
+import { $, escapeHtml } from './dom.js';
+import { initBackup, exportBackup, importBackup } from './backup.js';
+import { initUpdates, checkForUpdate } from './updates.js';
+import { initSlashMenu } from './slash-menu.js';
 import { selectSegment } from './appearance.js';
 import { passed, dayKey } from './schedule.js';
 
-const $ = (selector) => document.querySelector(selector);
-
 let app; // hooks supplied by app.js
-
-const validId = (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
 
 /* ---------- toolbox ---------- */
 
@@ -22,78 +21,87 @@ export function openToolbox(next = 'prompts') {
   renderTool();
 }
 
+function promptsPanel(body, prefs) {
+  body.innerHTML = `<p class="tool-note">Type <kbd>/</kbd> at the start of a message to insert one.</p>
+    ${prefs.prompts.map((p) => `<div class="tool-row spot"><i class="ph-fill ph-lightning lead"></i>
+      <div class="tool-text"><strong>/${escapeHtml(p.title)}</strong><span>${escapeHtml(p.text)}</span></div>
+      <button class="icon-btn" data-remove="${p.id}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')}
+    <form class="tool-form" id="promptForm">
+      <input name="title" placeholder="Short name" maxlength="30" required spellcheck="false">
+      <textarea name="text" rows="3" placeholder="The prompt text" required></textarea>
+      <button class="btn primary"><i class="ph-bold ph-plus"></i> Save prompt</button>
+    </form>`;
+}
+
+function schedulePanel(body, prefs) {
+  body.innerHTML = `<p class="tool-note">Each runs once a day while OmniChat is open or in the tray, and answers in a new chat. It can search the web, and cannot change anything.</p>
+    ${prefs.schedules.map((s) => `<div class="tool-row spot"><i class="ph-fill ph-clock lead"></i>
+      <div class="tool-text"><strong>${escapeHtml(s.title)}</strong><span>${escapeHtml(s.time)} ${s.days === 'weekdays' ? 'on weekdays' : 'every day'} · ${escapeHtml(s.prompt)}</span></div>
+      <label class="check" title="On or off"><input type="checkbox" data-schedule="${escapeHtml(s.id)}" ${s.on ? 'checked' : ''}></label>
+      <button class="icon-btn" data-run-now="${escapeHtml(s.id)}" title="Run now"><i class="ph ph-play"></i></button>
+      <button class="icon-btn" data-unschedule="${escapeHtml(s.id)}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')}
+    <form class="tool-form" id="scheduleForm">
+      <input name="title" placeholder="Name, such as Morning news" maxlength="40" required spellcheck="false">
+      <textarea name="text" rows="3" placeholder="What to ask, such as: Summarize today's top tech news" required></textarea>
+      <div class="schedule-when"><input type="time" name="time" value="08:00" required><select name="days"><option value="daily">Every day</option><option value="weekdays">Weekdays</option></select>
+      <button class="btn primary"><i class="ph-bold ph-plus"></i> Add schedule</button></div>
+    </form>`;
+}
+
+function backupPanel(body) {
+  body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-download-simple"></i>Export</strong><span>All chats, prompts, rankings and preferences in one file.</span>
+      <label class="check"><input type="checkbox" id="backupKeys">Include my API keys (saved as readable text)</label>
+      <button class="btn primary" id="backupExport"><i class="ph ph-download-simple"></i> Export backup</button></div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-upload-simple"></i>Restore</strong><span>Adds the chats from a backup to the ones here. Nothing is deleted.</span>
+      <input type="file" id="backupFile" accept=".json" hidden>
+      <button class="btn" id="backupImport"><i class="ph ph-upload-simple"></i> Choose backup file</button></div>`;
+}
+
+function rankingPanel(body, prefs) {
+  const table = {};
+  for (const { winner, loser } of Object.values(prefs.votes)) {
+    (table[winner] ||= [0, 0])[0] += 1;
+    (table[loser] ||= [0, 0])[1] += 1;
+  }
+  const rows = Object.entries(table).sort(([, a], [, b]) => b[0] / (b[0] + b[1]) - a[0] / (a[0] + a[1]) || b[0] - a[0]);
+  body.innerHTML = rows.length
+    ? rows.map(([model, [wins, losses]], i) => `<div class="tool-row spot rank">
+        <b>${i + 1}</b><div class="tool-text"><strong>${escapeHtml(model)}</strong><span>${wins} won, ${losses} lost</span>
+        <div class="meter"><i style="width:${Math.round((wins / (wins + losses)) * 100)}%"></i></div></div>
+        <em>${Math.round((wins / (wins + losses)) * 100)}%</em></div>`).join('')
+    : '<div class="list-empty">No votes yet. Turn on Arena, ask something, then press "Prefer this" under the better answer.</div>';
+}
+
+function appPanel(body, prefs) {
+  body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
+      <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${{ darwin: 'Cmd', linux: 'Super' }[window.omni?.platform] || 'Alt'}+Space</label>
+      <label class="check"><input type="checkbox" data-pref="askHotkey" ${prefs.askHotkey ? 'checked' : ''}>Highlight text anywhere, then press ${window.omni?.platform === 'darwin' ? 'Option' : 'Alt'}+Shift+Space to ask about it</label>
+      <label class="pick" ${window.omni?.platform === 'linux' ? 'hidden' : ''}>When I close the window<select data-on-close>${Object.entries({ ask: 'Ask me', tray: 'Keep running in the tray', quit: 'Quit' }).map(([value, label]) => `<option value="${value}" ${prefs.onClose === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <span id="hotkeyNote"></span></div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-frame-corners"></i>Size</strong>
+      <label class="pick">Text and controls<select data-size>${Object.entries({ auto: 'Auto (fits your screen)', small: 'Small', normal: 'Normal', large: 'Large', custom: 'Custom' }).map(([value, label]) => `<option value="${value}" ${prefs.uiSize === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <details class="size-more" ${prefs.uiSize === 'custom' ? 'open' : ''}><summary><i class="ph ph-sliders-horizontal"></i>Advanced: <span id="sizeValue">${Math.round(prefs.uiScale * 100)}%</span></summary>
+        <input type="range" data-scale min="70" max="160" step="5" value="${Math.round(prefs.uiScale * 100)}" aria-label="Exact size">
+        <button class="btn" id="sizeReset"><i class="ph ph-arrow-counter-clockwise"></i> Reset to Auto</button></details></div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-spotify-logo"></i>Spotify</strong>
+      ${window.omni?.platform === 'linux' ? '<span>The Spotify player works on Windows and macOS. Linux is not supported.</span>'
+  : `<label class="check"><input type="checkbox" data-pref="spotify" ${prefs.spotify ? 'checked' : ''}>Show a small player in the sidebar while Spotify is open</label>
+      <label class="check"><input type="checkbox" data-pref="spotifyBeat" ${prefs.spotifyBeat ? 'checked' : ''}>Move its lines to the music</label>
+      <span>The lines follow this computer's sound, which is only measured here, never saved or sent.${window.omni?.platform === 'darwin' ? ' macOS 14.2 or newer asks once for permission to record system audio.' : ''}</span>`}</div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
+      <label class="pick">Microphone<select data-mic><option value="">System default</option></select></label></div>
+    <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
+      <label class="check"><input type="checkbox" data-pref="autoUpdateCheck" ${prefs.autoUpdateCheck ? 'checked' : ''}>Check GitHub for a new version at startup</label>
+      <button class="btn" id="updateCheck"><i class="ph ph-arrows-clockwise"></i> Check now</button></div>`;
+  listMicrophones();
+}
+
+const PANELS = { prompts: promptsPanel, tools: renderAgent, schedule: schedulePanel, backup: backupPanel, ranking: rankingPanel, app: appPanel };
+
 function renderTool() {
   selectSegment($('#toolTabs'), $(`#toolTabs [data-tool="${tab}"]`));
-  const body = $('#toolBody');
-  const { prefs } = app;
-  if (tab === 'prompts') {
-    body.innerHTML = `<p class="tool-note">Type <kbd>/</kbd> at the start of a message to insert one.</p>
-      ${prefs.prompts.map((p) => `<div class="tool-row spot"><i class="ph-fill ph-lightning lead"></i>
-        <div class="tool-text"><strong>/${escapeHtml(p.title)}</strong><span>${escapeHtml(p.text)}</span></div>
-        <button class="icon-btn" data-remove="${p.id}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')}
-      <form class="tool-form" id="promptForm">
-        <input name="title" placeholder="Short name" maxlength="30" required spellcheck="false">
-        <textarea name="text" rows="3" placeholder="The prompt text" required></textarea>
-        <button class="btn primary"><i class="ph-bold ph-plus"></i> Save prompt</button>
-      </form>`;
-  } else if (tab === 'tools') {
-    renderAgent();
-  } else if (tab === 'schedule') {
-    body.innerHTML = `<p class="tool-note">Each runs once a day while OmniChat is open or in the tray, and answers in a new chat. It can search the web, and cannot change anything.</p>
-      ${prefs.schedules.map((s) => `<div class="tool-row spot"><i class="ph-fill ph-clock lead"></i>
-        <div class="tool-text"><strong>${escapeHtml(s.title)}</strong><span>${escapeHtml(s.time)} ${s.days === 'weekdays' ? 'on weekdays' : 'every day'} · ${escapeHtml(s.prompt)}</span></div>
-        <label class="check" title="On or off"><input type="checkbox" data-schedule="${escapeHtml(s.id)}" ${s.on ? 'checked' : ''}></label>
-        <button class="icon-btn" data-run-now="${escapeHtml(s.id)}" title="Run now"><i class="ph ph-play"></i></button>
-        <button class="icon-btn" data-unschedule="${escapeHtml(s.id)}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')}
-      <form class="tool-form" id="scheduleForm">
-        <input name="title" placeholder="Name, such as Morning news" maxlength="40" required spellcheck="false">
-        <textarea name="text" rows="3" placeholder="What to ask, such as: Summarize today's top tech news" required></textarea>
-        <div class="schedule-when"><input type="time" name="time" value="08:00" required><select name="days"><option value="daily">Every day</option><option value="weekdays">Weekdays</option></select>
-        <button class="btn primary"><i class="ph-bold ph-plus"></i> Add schedule</button></div>
-      </form>`;
-  } else if (tab === 'backup') {
-    body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-download-simple"></i>Export</strong><span>All chats, prompts, rankings and preferences in one file.</span>
-        <label class="check"><input type="checkbox" id="backupKeys">Include my API keys (saved as readable text)</label>
-        <button class="btn primary" id="backupExport"><i class="ph ph-download-simple"></i> Export backup</button></div>
-      <div class="tool-card spot"><strong><i class="ph-fill ph-upload-simple"></i>Restore</strong><span>Adds the chats from a backup to the ones here. Nothing is deleted.</span>
-        <input type="file" id="backupFile" accept=".json" hidden>
-        <button class="btn" id="backupImport"><i class="ph ph-upload-simple"></i> Choose backup file</button></div>`;
-  } else if (tab === 'ranking') {
-    const table = {};
-    for (const { winner, loser } of Object.values(prefs.votes)) {
-      (table[winner] ||= [0, 0])[0] += 1;
-      (table[loser] ||= [0, 0])[1] += 1;
-    }
-    const rows = Object.entries(table).sort(([, a], [, b]) => b[0] / (b[0] + b[1]) - a[0] / (a[0] + a[1]) || b[0] - a[0]);
-    body.innerHTML = rows.length
-      ? rows.map(([model, [wins, losses]], i) => `<div class="tool-row spot rank">
-          <b>${i + 1}</b><div class="tool-text"><strong>${escapeHtml(model)}</strong><span>${wins} won, ${losses} lost</span>
-          <div class="meter"><i style="width:${Math.round((wins / (wins + losses)) * 100)}%"></i></div></div>
-          <em>${Math.round((wins / (wins + losses)) * 100)}%</em></div>`).join('')
-      : '<div class="list-empty">No votes yet. Turn on Arena, ask something, then press "Prefer this" under the better answer.</div>';
-  } else {
-    body.innerHTML = `<div class="tool-card spot"><strong><i class="ph-fill ph-app-window"></i>Window</strong>
-        <label class="check"><input type="checkbox" data-pref="hotkey" ${prefs.hotkey ? 'checked' : ''}>Open OmniChat from anywhere with ${{ darwin: 'Cmd', linux: 'Super' }[window.omni?.platform] || 'Alt'}+Space</label>
-        <label class="check"><input type="checkbox" data-pref="askHotkey" ${prefs.askHotkey ? 'checked' : ''}>Highlight text anywhere, then press ${window.omni?.platform === 'darwin' ? 'Option' : 'Alt'}+Shift+Space to ask about it</label>
-        <label class="pick" ${window.omni?.platform === 'linux' ? 'hidden' : ''}>When I close the window<select data-on-close>${Object.entries({ ask: 'Ask me', tray: 'Keep running in the tray', quit: 'Quit' }).map(([value, label]) => `<option value="${value}" ${prefs.onClose === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-        <span id="hotkeyNote"></span></div>
-      <div class="tool-card spot"><strong><i class="ph-fill ph-frame-corners"></i>Size</strong>
-        <label class="pick">Text and controls<select data-size>${Object.entries({ auto: 'Auto (fits your screen)', small: 'Small', normal: 'Normal', large: 'Large', custom: 'Custom' }).map(([value, label]) => `<option value="${value}" ${prefs.uiSize === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-        <details class="size-more" ${prefs.uiSize === 'custom' ? 'open' : ''}><summary><i class="ph ph-sliders-horizontal"></i>Advanced: <span id="sizeValue">${Math.round(prefs.uiScale * 100)}%</span></summary>
-          <input type="range" data-scale min="70" max="160" step="5" value="${Math.round(prefs.uiScale * 100)}" aria-label="Exact size">
-          <button class="btn" id="sizeReset"><i class="ph ph-arrow-counter-clockwise"></i> Reset to Auto</button></details></div>
-      <div class="tool-card spot"><strong><i class="ph-fill ph-spotify-logo"></i>Spotify</strong>
-        ${window.omni?.platform === 'linux' ? '<span>The Spotify player works on Windows and macOS. Linux is not supported.</span>'
-    : `<label class="check"><input type="checkbox" data-pref="spotify" ${prefs.spotify ? 'checked' : ''}>Show a small player in the sidebar while Spotify is open</label>
-        <label class="check"><input type="checkbox" data-pref="spotifyBeat" ${prefs.spotifyBeat ? 'checked' : ''}>Move its lines to the music</label>
-        <span>The lines follow this computer's sound, which is only measured here, never saved or sent.${window.omni?.platform === 'darwin' ? ' macOS 14.2 or newer asks once for permission to record system audio.' : ''}</span>`}</div>
-      <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
-        <label class="pick">Microphone<select data-mic><option value="">System default</option></select></label></div>
-      <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>
-        <label class="check"><input type="checkbox" data-pref="autoUpdateCheck" ${prefs.autoUpdateCheck ? 'checked' : ''}>Check GitHub for a new version at startup</label>
-        <button class="btn" id="updateCheck"><i class="ph ph-arrows-clockwise"></i> Check now</button></div>`;
-    listMicrophones();
-  }
+  // renderAgent looks its own box up, once the main process has answered.
+  PANELS[tab]($('#toolBody'), app.prefs);
 }
 
 // Device names are only given out once the app has microphone permission.
@@ -145,7 +153,7 @@ async function changeAgent(change) {
   const state = change ? await window.omni.agent.set(change) : await window.omni.agent.pickWorkspace();
   clearTimeout(waiting);
   // Opening another folder is coding work.
-  if (before && state?.workspace && state.workspace !== before) document.querySelector('[data-appmode="code"]').click();
+  if (before && state?.workspace && state.workspace !== before) app.openCode();
   if (!state) return;
   if (state.error) return app.toast(`Not saved: ${state.error}`);
   showAgentMode(state);
@@ -207,146 +215,6 @@ export async function applyNative() {
   if ((app.prefs.hotkey && result && !result.hotkeyOk) || (app.prefs.askHotkey && result && !result.askOk)) app.toast('A global shortcut is taken by another program.');
 }
 
-/* ---------- updates ---------- */
-
-async function checkForUpdate(manual) {
-  try {
-    const found = await window.omni?.checkUpdate();
-    if (found?.error) throw new Error(found.error);
-    if (!found?.version) {
-      $('#updateBanner').classList.remove('show');
-      $('#updateBtn').classList.remove('active');
-      if (manual) app.toast('You have the latest version.');
-      return;
-    }
-    const banner = $('#updateBanner');
-    banner.querySelector('span').textContent = `OmniChat ${found.version} is available`;
-    $('#updateBtn').classList.add('active');
-    banner.classList.add('show');
-    if (manual) app.closeOverlays();
-  } catch (error) {
-    console.warn('Update check failed', error);
-    if (manual) app.toast('Could not reach GitHub to check for updates.');
-  }
-}
-
-/* ---------- backup ---------- */
-
-async function exportBackup() {
-  const data = { app: 'OmniChat', format: 1, chats: app.chats(), prefs: app.prefs, projects: app.projects() };
-  if ($('#backupKeys').checked) {
-    const keys = await window.omni?.keys?.export();
-    if (!keys) return app.toast('Not exported.');
-    data.settings = { ...app.settings(), ...keys };
-  }
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-  link.download = `omnichat-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
-// A backup is a file from outside, so only well-formed values are taken from it.
-export function cleanChat(chat) {
-  if (!chat || !validId(chat.id) || !Array.isArray(chat.messages)) return null;
-  const files = (list) => (Array.isArray(list) ? list.filter((f) => typeof f?.name === 'string' && typeof f.text === 'string') : []);
-  const messages = chat.messages
-    .filter((m) => m && validId(m.id) && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-    .map((m) => ({
-      ...m,
-      arena: validId(m.arena) ? m.arena : undefined,
-      lane: m.lane === 1 ? 1 : 0,
-      cost: Number.isFinite(m.cost) ? m.cost : undefined,
-      images: Array.isArray(m.images) ? m.images.filter((src) => typeof src === 'string' && src.startsWith('data:image/')) : undefined,
-      files: files(m.files)
-    }));
-  const folder = chat.folder && typeof chat.folder.name === 'string' ? { name: chat.folder.name, files: files(chat.folder.files) } : undefined;
-  return {
-    id: chat.id, title: String(chat.title || 'Chat').slice(0, 120), pinned: !!chat.pinned,
-    createdAt: Number(chat.createdAt) || Date.now(), updatedAt: Number(chat.updatedAt) || Date.now(), messages, folder,
-    project: validId(chat.project) ? chat.project : undefined
-  };
-}
-
-export function cleanPrefs(incoming, current) {
-  const next = {};
-  for (const [key, fallback] of Object.entries(store.DEFAULT_PREFS)) {
-    const value = incoming?.[key];
-    if (key === 'activeChatId' || value === undefined || value === null) continue;
-    if (typeof value === typeof fallback && Array.isArray(value) === Array.isArray(fallback)) next[key] = value;
-  }
-  const text = (v) => typeof v === 'string';
-  next.prompts = [...current.prompts, ...(next.prompts || []).filter((p) => validId(p?.id) && text(p.title) && text(p.text) && !current.prompts.some((c) => c.id === p.id))];
-  // Schedules from a file arrive switched off, so nothing runs by surprise.
-  next.schedules = [...current.schedules, ...(next.schedules || [])
-    .filter((s) => validId(s?.id) && text(s.title) && text(s.prompt) && text(s.time) && !current.schedules.some((c) => c.id === s.id))
-    .map((s) => ({ ...s, on: false }))];
-  next.added = [...current.added, ...(next.added || []).filter((m) => text(m?.id) && !current.added.some((c) => c.id === m.id))];
-  next.votes = { ...Object.fromEntries(Object.entries(next.votes || {}).filter(([, v]) => text(v?.winner) && text(v?.loser))), ...current.votes };
-  return next;
-}
-
-async function importBackup(file) {
-  let data;
-  try {
-    data = JSON.parse(await file.text());
-  } catch {
-    return app.toast('That file is not a readable backup.');
-  }
-  if (data?.app !== 'OmniChat' || !Array.isArray(data.chats)) return app.toast('That is not an OmniChat backup.');
-  app.restore(
-    data.chats.map(cleanChat).filter(Boolean),
-    cleanPrefs(data.prefs, app.prefs),
-    data.settings && Object.fromEntries(Object.keys(store.DEFAULT_SETTINGS).filter((k) => typeof data.settings[k] === 'string').map((k) => [k, data.settings[k]])),
-    data.projects
-  );
-}
-
-/* ---------- "/" prompt menu ---------- */
-
-let matches = [];
-let index = 0;
-
-function renderSlash() {
-  const input = $('#input');
-  const found = input.value.match(/^\/([^\n]{0,30})$/);
-  matches = found ? app.prefs.prompts.filter((p) => p.title.toLowerCase().includes(found[1].toLowerCase())) : [];
-  index = Math.min(index, Math.max(0, matches.length - 1));
-  const menu = $('#slashMenu');
-  menu.classList.toggle('open', matches.length > 0);
-  menu.innerHTML = matches.map((p, i) => `<button class="menu-item${i === index ? ' selected' : ''}" data-slash="${i}">
-    <i class="ph ph-lightning"></i><span class="menu-name">/${escapeHtml(p.title)}<small>${escapeHtml(p.text.slice(0, 60))}</small></span></button>`).join('');
-  menu.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
-}
-
-function insertPrompt(i) {
-  const input = $('#input');
-  input.value = matches[i].text;
-  $('#slashMenu').classList.remove('open');
-  matches = [];
-  input.dispatchEvent(new Event('input'));
-  input.focus();
-}
-
-// Downloads the new build and restarts into it.
-async function installUpdate() {
-  const button = $('#updateBtn');
-  if (button.disabled || !window.omni) return;
-  const label = button.querySelector('span');
-  button.disabled = true;
-  label.textContent = 'Checking';
-  const result = await window.omni.installUpdate();
-  if (result?.status === 'restarting') {
-    label.textContent = 'Restarting';
-    return;
-  }
-  button.disabled = false;
-  label.textContent = 'Update';
-  if (result?.status === 'latest') app.toast('You have the latest version.');
-  else if (result?.status === 'manual') window.open('https://github.com/robloxguyscripts-jpg/OmniChat/releases/latest');
-  else if (result?.status === 'error') app.toast(`Update failed: ${result.message}`);
-}
-
 /* ---------- sign in through the web browser ---------- */
 
 async function browserSignIn() {
@@ -362,26 +230,9 @@ async function browserSignIn() {
 
 export async function initExtras(hooks) {
   app = hooks;
-  const input = $('#input');
-  input.addEventListener('input', () => { index = 0; renderSlash(); });
-  input.addEventListener('blur', () => setTimeout(() => $('#slashMenu').classList.remove('open'), 150));
-  // Capture phase: this runs before Enter sends the message.
-  input.addEventListener('keydown', (event) => {
-    if (!$('#slashMenu').classList.contains('open') || !matches.length) return;
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (step) index = (index + step + matches.length) % matches.length;
-    else if (event.key === 'Enter' || event.key === 'Tab') insertPrompt(index);
-    else if (event.key === 'Escape') $('#slashMenu').classList.remove('open');
-    else return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (step) renderSlash();
-  }, true);
-  $('#slashMenu').addEventListener('click', (event) => {
-    const item = event.target.closest('[data-slash]');
-    if (item) insertPrompt(Number(item.dataset.slash));
-  });
-
+  initBackup(hooks);
+  initUpdates(hooks);
+  initSlashMenu(hooks.prefs);
   $('#toolBtn').addEventListener('click', () => openToolbox());
   $('#agentBtn').addEventListener('click', () => openToolbox('tools'));
   $('#toolBody').addEventListener('click', (event) => {
@@ -478,14 +329,12 @@ export async function initExtras(hooks) {
     if (!pref) return;
     app.prefs[pref] = event.target.checked;
     app.persistPrefs();
+    if (pref === 'spotify') app.spotify?.shown();
+    if (pref === 'spotifyBeat') app.spotify?.beat();
     if (pref !== 'autoUpdateCheck') applyNative();
   });
 
   document.querySelectorAll('[data-browser-signin]').forEach((button) => button.addEventListener('click', browserSignIn));
-  $('#updateBtn').addEventListener('click', installUpdate);
-  $('[data-update]').addEventListener('click', installUpdate);
-  window.omni?.onUpdateProgress((percent) => { $('#updateBtn span').textContent = `${percent}%`; });
-  $('#updateLater').addEventListener('click', () => $('#updateBanner').classList.remove('show'));
   bindKeyring();
 
   setSize(app.prefs.uiSize, app.prefs.uiScale);

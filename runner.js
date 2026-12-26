@@ -287,7 +287,7 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
     return { command: found.command, args: [...found.args, '-u', name] };
   }
 
-  const settings = (work) => ({ cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const spawnOptions = (work) => ({ cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
 
   // A script that runs the program in its own terminal window, outside the app.
   // Given a file, that file is run where it is, so it finds what sits beside it.
@@ -297,7 +297,7 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
     if (!found) return { ok: false, output: 'The tool for this language is not installed.' };
     // The program stays after this returns, so the folder is left to the system.
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-open-'));
-    const built = file && lang === 'python' ? { command: found.command, args: [...found.args, file] } : await prepare(lang, code, found, work, settings(work));
+    const built = file && lang === 'python' ? { command: found.command, args: [...found.args, file] } : await prepare(lang, code, found, work, spawnOptions(work));
     const where = file ? path.dirname(file) : work;
     if (built.error) return { ok: false, ...explained(lang, built.error) };
     // Told here, since a window of its own cannot say what went wrong.
@@ -329,7 +329,7 @@ function createRunner({ dir, fetcher, system = true, bundled = '' }) {
     const found = lang && await find(lang);
     if (!found) return { ok: false, output: 'The tool for this language is not installed.' };
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-run-'));
-    const options = settings(work);
+    const options = spawnOptions(work);
     // The program itself shows output as it comes and takes what is typed. It
     // may be waiting for the user, so it gets longer; Stop ends it sooner.
     const live = { ...options, stdio: ['pipe', 'pipe', 'pipe'], timeout: 600000, onData, onSpawn: (child) => { current = child; } };

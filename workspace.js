@@ -121,13 +121,13 @@ function editors({ platform = process.platform, env = process.env, exists = fs.e
   }).filter(Boolean);
 }
 
-// Opens the folder, and the files in it when any are given.
-function open(name, root, files) {
+// Opens the folder in an editor, and the files in it when any are given.
+function open(root, name, files = []) {
   const editor = editors().find((e) => e.name === name);
   if (!editor) throw new Error('That editor was not found.');
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE; // an editor built on Electron would not open a window
-  const wanted = [files].flat().filter(Boolean).slice(0, 30).map((file) => inside(root, file));
+  const wanted = files.filter(Boolean).slice(0, 30).map((file) => inside(root, file));
   const child = spawn(editor.command, [...editor.args, root, ...wanted], { detached: true, stdio: 'ignore', env });
   child.on('error', () => {});
   child.unref();
