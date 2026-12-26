@@ -11,17 +11,21 @@ const ALSO = { htm: 'html', cc: 'run' };
 
 let kind = 'html';
 let asking = null; // the Apply or Decline question on show
-let chosen = null; // the code waiting for "inside or outside"
+let notify = () => {};
 
-// Run asks where: in the Canvas, or in a terminal of the computer's own.
-export function chooseRun(code, lang, inside = () => openCanvas(code, lang, true)) {
-  chosen = { code, lang, inside };
-  $('#runOverlay').classList.add('open');
-  requestAnimationFrame(() => $('#runInside').focus());
-}
-
-export function closeRunChoice() {
-  $('#runOverlay').classList.remove('open');
+// Run opens a terminal window, as running a program normally does. The Canvas
+// is where its raw output can be seen instead.
+export async function runInWindow(code, lang) {
+  const result = await window.omni?.code?.external(lang, code);
+  if (result?.ok) return notify('Running in its own window.');
+  // Not installed: the Canvas offers the download.
+  if (result?.missing) return openCanvas(code, lang, true);
+  // It did not compile: the Canvas shows why.
+  if (result?.failed) {
+    openCanvas(code, lang);
+    return show(result.output);
+  }
+  notify(result?.output || 'Running code needs the desktop app.');
 }
 
 function answerAsk(yes) {
@@ -98,7 +102,7 @@ function runView() {
     field.value = '';
   });
   view.querySelector('[data-end]').addEventListener('click', () => window.omni.code.endInput());
-  view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : chooseRun($('#canvasCode').value, language, runCode)));
+  view.querySelector('[data-run]').addEventListener('click', () => (busy ? window.omni.code.stop() : runCode()));
   view.querySelector('[data-get]').addEventListener('click', download);
   return view;
 }
@@ -218,19 +222,7 @@ export function openCanvas(code, lang, run = false, ask = null) {
 }
 
 export function initCanvas(prefs, savePrefs, copyText, toast) {
-  $('#runInside').addEventListener('click', () => {
-    closeRunChoice();
-    chosen?.inside();
-  });
-  $('#runOutside').addEventListener('click', async () => {
-    closeRunChoice();
-    const result = await window.omni?.code?.external(chosen.lang, chosen.code);
-    toast(result?.ok ? 'Running in a terminal outside OmniChat.' : result?.output || 'Running code needs the desktop app.');
-  });
-  $('#runCancel').addEventListener('click', closeRunChoice);
-  $('#runOverlay').addEventListener('pointerdown', (event) => {
-    if (event.target === event.currentTarget) closeRunChoice();
-  });
+  notify = toast;
   $('#canvasRename').addEventListener('click', () => {
     const field = $('#canvasName');
     $('#canvasRename').hidden = true;

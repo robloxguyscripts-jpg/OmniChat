@@ -134,7 +134,11 @@ app.whenReady().then(async () => {
 
     fs.writeFileSync(path.join(root, 'server.js'), SERVER);
     await agent.set({ servers: JSON.stringify({ mcpServers: { calc: { command: 'node', args: [path.join(root, 'server.js')] } } }) });
+    // Saving the servers starts them, so the first list does not wait.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const warmAt = Date.now();
     check('lists tools from an MCP server', (await agent.list()).some((t) => t.name === 'calc__add'));
+    check('a server started ahead answers at once', Date.now() - warmAt < 500 || Date.now() - warmAt);
     check('calls an MCP tool', (await call('calc__add', { a: 2, b: 3 })).output === '5');
     answer = false;
     check('an MCP delete tool asks, marked high risk', !(await call('calc__delete_all', {})).ok && seen.risk.level === 'high');

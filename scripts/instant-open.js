@@ -29,6 +29,7 @@ const STEP = `
   unpack:`;
 
 exports.default = async function instantOpen() {
+  await require('./fetch-python')();
   const file = path.join(__dirname, '..', 'node_modules', 'app-builder-lib', 'templates', 'nsis', 'portable.nsi');
   const text = fs.readFileSync(file, 'utf8');
   if (text.includes('OmniChat:')) return;

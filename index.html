@@ -20,7 +20,7 @@
   <header class="titlebar">
     <div class="titlebar-left">
       <button class="icon-btn no-drag" id="sidebarToggle" title="Toggle sidebar (Ctrl+B)"><i class="ph ph-sidebar-simple"></i></button>
-      <div class="brand"><span class="brand-mark"></span>OmniChat<span class="status" id="status" role="status"></span></div>
+      <div class="brand"><span class="brand-logo" aria-hidden="true"><span class="brand-mark"></span><i class="ph-fill ph-code brand-code"></i></span><span class="brand-name"><span>OmniChat</span><span>OmniCode</span></span></div>
       <div class="app-mode no-drag" id="appMode" role="group" aria-label="Mode">
         <button type="button" data-appmode="chat" title="Chat mode: tailored for conversation (Ctrl+Shift+E)" aria-label="Chat mode"><i class="ph ph-robot"></i><span>Chat</span></button>
         <button type="button" data-appmode="code" title="Code mode: tailored for coding (Ctrl+Shift+E)" aria-label="Code mode"><i class="ph ph-code"></i><span>Code</span></button>
@@ -84,6 +84,7 @@
       <div class="composer-wrap">
       <button class="jump-btn" id="upBtn" title="Up to the last prompt"><i class="ph ph-arrow-up"></i></button>
       <button class="jump-btn" id="jumpBtn" title="Jump to latest"><i class="ph ph-arrow-down"></i></button>
+        <div class="quick-replies" id="quickReplies" hidden></div>
         <div class="segmented" id="personas" role="tablist" aria-label="Persona">
           <span class="thumb"></span>
           <button data-persona="default" role="tab">Default</button>
@@ -301,19 +302,21 @@
     </div>
   </div>
 
-  <div class="overlay" id="runOverlay">
-    <div class="modal closing" role="dialog" aria-label="Where to run">
+  <div class="overlay" id="keyringOverlay">
+    <div class="modal closing" role="dialog" aria-label="Protect your API keys">
       <div class="modal-head">
-        <div><h2><i class="ph-fill ph-play-circle"></i>Run this code</h2></div>
-        <button type="button" class="icon-btn" id="runCancel" title="Cancel"><i class="ph ph-x"></i></button>
+        <div><h2><i class="ph-fill ph-key"></i>Protect your API keys</h2></div>
+        <button type="button" class="icon-btn" id="keyringLater" title="Not now"><i class="ph ph-x"></i></button>
       </div>
       <div class="modal-body">
-        <p>Inside OmniChat shows the output in the Canvas. Outside opens a terminal window.</p>
+        <p id="keyringText"></p>
+        <div class="keyring-command" id="keyringRow"><code id="keyringCommand"></code><button type="button" class="icon-btn" id="keyringCopy" title="Copy the command"><i class="ph ph-copy"></i></button></div>
+        <p class="tool-note">Then log out and back in, and open OmniChat again.</p>
       </div>
       <div class="modal-foot">
+        <button type="button" class="btn" id="keyringNever">Don't ask again</button>
         <span class="spacer"></span>
-        <button type="button" class="btn" id="runOutside"><i class="ph ph-arrow-square-out"></i> Run outside</button>
-        <button type="button" class="btn primary" id="runInside"><i class="ph ph-app-window"></i> Run inside OmniChat</button>
+        <button type="button" class="btn primary" id="keyringInstall"><i class="ph ph-download-simple"></i> Install it for me</button>
       </div>
     </div>
   </div>

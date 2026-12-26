@@ -29,6 +29,7 @@ jobs:
       - run: npx electron-builder ${{ matrix.args }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ github.token }}
 
       - name: Test packaged files (Windows)
         if: runner.os == 'Windows'
@@ -47,7 +48,11 @@ jobs:
           OMNI_DOWNLOADS: '1'
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx electron --no-sandbox test/runner.js; else npx electron test/runner.js; fi
+          case "$RUNNER_OS" in
+            Linux) BUNDLED=dist/linux-unpacked/resources/bundled xvfb-run -a npx electron --no-sandbox test/runner.js ;;
+            macOS) BUNDLED="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/bundled" npx electron test/runner.js ;;
+            Windows) BUNDLED=dist/win-unpacked/resources/bundled npx electron test/runner.js ;;
+          esac
 
       # On a computer without Ollama: the app downloads it, runs it, fetches a
       # small model and gets a reply. Runs before the step that installs Ollama.
@@ -86,6 +91,15 @@ jobs:
             Windows) ROOT=dist/win-unpacked/resources/app.asar npx electron test/ollama.js ;;
           esac
 
+      # Real checks of the prompt: with no keyring, and with one installed but
+      # no desktop keyring running.
+      - name: Test the keyring prompt without a keyring (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export ROOT=dist/linux-unpacked/resources/app.asar
+          KEYRING=none VAULT_STORE=basic xvfb-run -a npx electron --no-sandbox test/keyring.js
+          env -u DBUS_SESSION_BUS_ADDRESS KEYRING=none xvfb-run -a npx electron --no-sandbox test/keyring.js
+
       - name: Test key encryption with a keyring (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -93,6 +107,8 @@ jobs:
           sudo apt-get install -y gnome-keyring
           dbus-run-session -- bash -c 'echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && VAULT_STORE=gnome-libsecret ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js' | tee vault.log
           if grep -q '^NOTE no keyring' vault.log; then echo 'the keyring was not used'; exit 1; fi
+          # With a keyring there is no prompt, also on a desktop Chromium does not know.
+          dbus-run-session -- bash -c 'echo test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && KEYRING=present ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/keyring.js'
 
       - name: Launch the built app (Windows)
         if: runner.os == 'Windows'

@@ -85,7 +85,7 @@ function javaClass(code) {
   return { file, name: space ? `${space}.${file}` : file };
 }
 
-function createRunner({ dir, fetcher, system = true }) {
+function createRunner({ dir, fetcher, system = true, bundled = '' }) {
   const works = (command, args) => exec(command, args, { timeout: 20000 }).then((r) => (r.code === 0 ? r : null), () => null);
 
   // What is already installed. macOS has placeholder programs that only open an
@@ -122,7 +122,25 @@ function createRunner({ dir, fetcher, system = true }) {
     return { command, args: NEEDS[lang] === 'zig' ? [lang === 'cpp' ? 'c++' : 'cc'] : [] };
   }
 
-  const find = async (lang) => (await installed(lang)) || downloaded(lang);
+  // Python comes with the app as one archive, unpacked the first time it is used.
+  let unpacking = null;
+  async function included(lang) {
+    const archive = bundled && path.join(bundled, 'python.tar.gz');
+    if (lang !== 'python' || !archive || !fs.existsSync(archive)) return null;
+    unpacking ||= (async () => {
+      fs.mkdirSync(dir, { recursive: true });
+      const staging = fs.mkdtempSync(path.join(dir, '.python-'));
+      try {
+        await unpack('python', archive, staging);
+      } finally {
+        fs.rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      }
+    })().catch((error) => console.warn(error.message)).finally(() => { unpacking = null; });
+    await unpacking;
+    return downloaded(lang);
+  }
+
+  const find = async (lang) => (await installed(lang)) || downloaded(lang) || included(lang);
 
   async function status(language) {
     const lang = LANGUAGES[String(language).toLowerCase()];
@@ -159,6 +177,13 @@ function createRunner({ dir, fetcher, system = true }) {
       }
       if (hash.digest('hex') !== sha.toLowerCase()) throw new Error('The download did not match its SHA-256, so it was thrown away.');
       progress(100, '%, unpacking');
+      await unpack(tool, archive, staging);
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    }
+  }
+
+  async function unpack(tool, archive, staging) {
       // Windows' own tar, which also opens zip files; another tar may come first on PATH.
       const tar = WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
       const out = path.join(staging, 'out');
@@ -170,9 +195,6 @@ function createRunner({ dir, fetcher, system = true }) {
       const single = !rest.length && fs.statSync(path.join(out, top)).isDirectory();
       fs.rmSync(path.join(dir, tool), { recursive: true, force: true });
       fs.renameSync(single ? path.join(out, top) : out, path.join(dir, tool));
-    } finally {
-      fs.rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-    }
   }
 
   function download(language, progress = () => {}) {
@@ -216,22 +238,29 @@ function createRunner({ dir, fetcher, system = true }) {
   const settings = (work) => ({ cwd: work, env: { ...process.env, PYTHONIOENCODING: 'utf-8', ZIG_GLOBAL_CACHE_DIR: path.join(dir, 'zig-cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
 
   // A script that runs the program in its own terminal window, outside the app.
-  async function external(language, code) {
+  // Given a file, that file is run where it is, so it finds what sits beside it.
+  async function external(language, code, file) {
     const lang = LANGUAGES[String(language).toLowerCase()];
     const found = lang && await find(lang);
-    if (!found) return { ok: false, output: 'The tool for this language is not installed. Use Run inside OmniChat to download it.' };
+    if (!found) return { ok: false, output: 'The tool for this language is not installed.' };
     // The program stays after this returns, so the folder is left to the system.
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omnichat-open-'));
-    const built = await prepare(lang, code, found, work, settings(work));
+    const built = file && lang === 'python' ? { command: found.command, args: [...found.args, file] } : await prepare(lang, code, found, work, settings(work));
+    const where = file ? path.dirname(file) : work;
     if (built.error) return { ok: false, output: built.error };
-    const words = [built.command, ...built.args];
+    // By its full path: a terminal can find a different "py" or "java" first,
+    // which then fails with "Unknown option: -3".
+    const named = (command) => (WIN && !path.isAbsolute(command)
+      ? String(process.env.PATH || '').split(path.delimiter).map((folder) => path.join(folder, `${command}.exe`)).find((file) => fs.existsSync(file)) || command
+      : command);
+    const words = [named(built.command), ...built.args];
     const script = path.join(work, WIN ? 'run.cmd' : MAC ? 'run.command' : 'run.sh');
     if (WIN) {
       const quote = (word) => `"${word.replace(/%/g, '%%')}"`;
-      fs.writeFileSync(script, ['@echo off', 'chcp 65001 >nul', 'set PYTHONIOENCODING=utf-8', `cd /d ${quote(work)}`, words.map(quote).join(' '), 'echo.', 'pause', ''].join('\r\n'));
+      fs.writeFileSync(script, ['@echo off', 'chcp 65001 >nul', 'set PYTHONIOENCODING=utf-8', `cd /d ${quote(where)}`, words.map(quote).join(' '), 'echo.', 'pause', ''].join('\r\n'));
     } else {
       const quote = (word) => `'${word.replace(/'/g, "'\\''")}'`;
-      fs.writeFileSync(script, ['#!/bin/sh', `cd ${quote(work)}`, words.map(quote).join(' '), "printf '\\nPress Enter to close'", 'read _', ''].join('\n'), { mode: 0o755 });
+      fs.writeFileSync(script, ['#!/bin/sh', `cd ${quote(where)}`, words.map(quote).join(' '), "printf '\\nPress Enter to close'", 'read _', ''].join('\n'), { mode: 0o755 });
     }
     return { ok: true, script };
   }
@@ -264,4 +293,4 @@ function createRunner({ dir, fetcher, system = true }) {
   return { status, download, downloadOllama, run, external, input, endInput };
 }
 
-module.exports = { createRunner, javaClass, LANGUAGES };
+module.exports = { createRunner, javaClass, LANGUAGES, source };

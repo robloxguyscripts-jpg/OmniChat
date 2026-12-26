@@ -560,6 +560,9 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     return (await Promise.all(each)).flat();
   }
 
+  // Servers are started before the first message, so it does not wait for them.
+  const warm = () => { servers().catch((error) => console.warn(error.message)); };
+
   async function list() {
     if (state.mode === 'off') return [];
     const builtIn = TOOLS.filter(([name]) => state.mode !== 'read' || READ_ONLY.has(name))
@@ -708,6 +711,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       if (!lines.length || await ask({ title: 'Start these MCP servers?', text: lines.join('\n') })) {
         state.servers = change.servers;
         close();
+        warm();
       }
     }
     if (typeof change.workspace === 'string') state.workspace = change.workspace;
@@ -717,7 +721,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
 
   const cancel = () => stopAll('agent');
 
-  return { info, set, list, call, close, cancel, undo };
+  return { info, set, list, call, close, cancel, undo, warm };
 }
 
 module.exports = { exec, stopAll, createAgent, wipesDrive, risk, deleteRisk, publicUrl, parseServers, snapshot, restore, doomed, MODES };
