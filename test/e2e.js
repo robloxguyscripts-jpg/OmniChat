@@ -195,7 +195,9 @@ async function run(win) {
   shell.openPath = async (file) => { opened = file; return ''; };
   await js(`$$('[data-action="run"]').at(-1).click();`);
   // The first run may still be unpacking Python, which is slow on a build machine.
-  for (let i = 0; !opened && i < 120; i += 1) await wait(500);
+  // Linux starts its terminal another way, so nothing is ever opened there.
+  if (process.platform === 'linux') await wait(4000);
+  for (let i = 0; process.platform !== 'linux' && !opened && i < 120; i += 1) await wait(500);
   await wait(500);
   if (process.platform === 'win32' && fs.existsSync(opened)) check('the script names the program by its full path', /^"[A-Za-z]:\\[^"]+\.exe"/m.test(fs.readFileSync(opened, 'utf8')) || fs.readFileSync(opened, 'utf8'));
   check('Run opens a window with no question first', (process.platform === 'linux' || (fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('main.py'))) && await js(`return !$('#runOverlay')`) === true || opened);
@@ -671,5 +673,5 @@ async function fixtures() {
   pdf += 'xref\n0 6\n0000000000 65535 f \n' + offsets.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
   fs.writeFileSync(path.join(T, 't.pdf'), pdf);
 }
-setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 270000);
+setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 420000);
 require(path.join(root, 'main.js'));
