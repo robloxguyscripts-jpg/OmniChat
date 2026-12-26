@@ -33,19 +33,6 @@ None of these are signed by a paid developer certificate.
 
 The builds are made and launch-tested by [GitHub Actions](.github/workflows/build.yml).
 
-## Coming in 2.0.5
-
-These are not in the download yet.
-
-- **Size setting** under Toolbox, App: Auto, Small, Normal, Large or an exact custom size
-- **Python comes with the app**, so it runs without a download
-- **Run** opens a command prompt or terminal window; **Open in Canvas** shows the raw output inside the app
-- **Local models** decide what a message needs (a plain answer, a web search, your computer or your MCP tools), write code only when you ask for it or are talking about code, and mark a version number or price found on fewer than two pages as unconfirmed
-- **Chat mode** has its own greetings and starter cards, warmer replies and one-press follow-ups; the Senior Coder persona is kept for Code mode
-- **MCP servers start with the app**, so the first message does not wait for them
-- **Linux without a system keyring:** OmniChat offers to install one so your API keys can be encrypted
-- A fuller home screen, and an animated title when you switch to Code mode
-
 ## New in 2.0
 
 - **Chat and Code modes**, with a workspace panel and editor links
@@ -64,6 +51,7 @@ These are not in the download yet.
 - **Add more models:** search Puter's full catalog with prices; expensive models are marked *(drains free credit fast)*
 - **Bring your own keys:** Google Gemini, OpenRouter, Groq, or any OpenAI-compatible endpoint, including local servers
 - **Ollama:** if it is running, its models appear in the model menu by themselves. No key, no credit limit, and the chat stays on your computer
+- **Local models pick the right help:** a plain answer, a web search, your computer or your MCP tools. They write code when you ask for it or are talking about code, and mark a version number or price found on fewer than two pages as unconfirmed
 - **Nothing to install:** **Set up** in the model browser downloads Ollama from its publisher (about 1.7 GB on Windows and Linux, 200 MB on macOS), checks its SHA-256 and runs it inside OmniChat. An Ollama you already installed is used instead. AMD graphics cards need the full Ollama install; Linux needs `zstd` to unpack it, and OmniChat shows the install command if it is missing
 - **Download Ollama models in the app:** search every model on ollama.com/library, pick a size and watch it download. Community models can be downloaded by typing their full name
 - **Check key and load models:** test a key before saving and pick models from the provider's own list
@@ -76,7 +64,7 @@ These are not in the download yet.
 - **Works with every model,** including the free Puter ones: web search and page reading, files in a workspace folder (`Documents/OmniChat Workspace` unless you pick another), commands, opening apps
 - **Searches by itself** when a question needs current information, reads the top articles and answers with their links
 - **Summarizes articles:** send a link to get the key points
-- **Add MCP servers** in the usual `mcpServers` format (stdio servers)
+- **Add MCP servers** in the usual `mcpServers` format (stdio servers); they start with the app, so the first message does not wait for them
 - **Permissions:** Ask first (default), Auto, Full access, Read only (reads any file on the computer, changes nothing) or Off. Each file change is shown as a diff before you allow it
 - Each command request carries a risk badge. For deletes, OmniChat lists the files that would go, with counts and sizes, and grades it **medium** (rebuildable, like `node_modules` or logs), **high** or **critical** (outside the workspace, the whole workspace, git history or over 100 files). It is a guide, so still read what you allow
 - Deleting is allowed in every mode except Read only. In **Full access** it happens without asking. Formatting or wiping a drive is always refused
@@ -89,7 +77,7 @@ These are not in the download yet.
 ### Live Canvas
 - Preview and edit HTML, CSS, JavaScript, SVG and Markdown beside the chat
 - Desktop and mobile viewports, reload, copy and a resizable panel
-- **Run Python, C, C++ and Java:** press **Run** on a code block. Installed tools are used; a missing one is offered as a one-time download (Python about 30 MB, Zig for C and C++ about 90 MB, Java about 200 MB), checked against its SHA-256. The code runs on your computer, not in a sandbox, so each new piece asks first unless tools are on Full access
+- **Run Python, C, C++ and Java:** press **Run** on a code block and a command prompt or terminal window opens; **Open in Canvas** shows the raw output inside the app. Python comes with the app. Installed tools are used, and a missing compiler is offered as a one-time download (Zig for C and C++ about 90 MB, Java about 200 MB), checked against its SHA-256. The code runs on your computer, not in a sandbox, so each new piece asks first unless tools are on Full access
 - Output appears while the program runs, and you can **type input** for programs that ask for it. A run is stopped after 10 minutes
 - The window, sidebar and Canvas size themselves to your screen
 - Run HTML straight inside a code block with **Preview**
@@ -104,13 +92,14 @@ These are not in the download yet.
 
 ### Chats
 - Streaming replies you can stop, with Markdown, syntax highlighting and copy buttons
+- **Chat mode** has its own greetings and starter cards, warmer replies and one-press follow-ups
 - Edit and resend, regenerate, or branch a chat from any message
 - Search inside messages and jump to the match
 - Pin, rename, delete and export chats to Markdown
 
 ### Prompts and personas
 - **Prompt library:** type `/` to insert a saved prompt
-- **Personas:** Default, Concise, Senior Coder, Creative, or write your own. Close the box with ✕ and bring it back with **Personality**
+- **Personas:** Default, Concise, Senior Coder, Creative, or write your own. Close the box with ✕ and bring it back with **Personality**. Senior Coder is offered in Code mode
 - Optional temperature setting
 
 ### Code mode and editors
@@ -124,7 +113,8 @@ These are not in the download yet.
 
 ### Appearance
 - Ten accent colors, any exact color by picker or code, and six dark backgrounds
-- Text and controls scale to your screen by themselves, and the app opens maximized
+- Text and controls scale to your screen by themselves, or pick Auto, Small, Normal, Large or an exact size under Toolbox, App. The app opens maximized
+- An animated title when you switch to Code mode
 - Chat font size, animation speed and reduced motion
 - Collapsible sidebar, and an up button that glides back to your earlier prompt
 
@@ -268,7 +258,7 @@ OmniChat/
 - Chats, projects, settings and API keys are stored on your computer, as are the copies kept for **Undo**.
 - With a local model, your messages stay on your computer. Web search and other tools still use the internet if the model calls them.
 - The app's page never holds your API keys, only a stand-in: the real key is added as a request leaves, and only to that provider.
-- API keys are **encrypted** with Windows DPAPI, the macOS Keychain or the Linux keyring, and keys saved by an older version are encrypted on the first start. Linux without a keyring stores them as plain text. macOS may ask for Keychain access again after an update, because the builds are not signed with a developer certificate. The Puter.js script runs in a sandboxed frame on a separate origin, so it cannot read your chats or keys or use the tools. It still receives what you send to Puter models. Use keys with spending limits.
+- API keys are **encrypted** with Windows DPAPI, the macOS Keychain or the Linux keyring, and keys saved by an older version are encrypted on the first start. Linux without a keyring stores them as plain text. macOS may ask for Keychain access again after an update, because the builds are not signed with a developer certificate. The Puter.js script runs in a sandboxed frame on a separate origin, so it cannot read your chats or keys or use the tools. It still receives what you send to Puter models. Use keys with spending limits. On Linux without a keyring, OmniChat offers to install one.
 - Prompts and attachments are sent to the provider that serves the selected model.
 - Reply costs are estimates from text length and list prices, not Puter's billing.
 - At startup the app asks GitHub for the latest release; you can turn that off under Toolbox, App.
