@@ -1,10 +1,7 @@
-import { canvasKind } from './canvas.js';
+import { escapeHtml } from './dom.js';
+import { canvasKind } from './files.js';
 
 const { marked, DOMPurify, hljs } = window;
-
-export const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-));
 
 export const copyButton = (label = 'Copy') => `
   <button class="act copy-btn" type="button" data-action="copy" title="Copy">

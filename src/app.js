@@ -1,29 +1,25 @@
 import * as store from './store.js';
+import { $, escapeHtml, toast } from './dom.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, needsTools, likelyTools, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
-import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute, forgetLimits } from './providers.js';
-import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
+import { listModels, setAddedModels, loadOllama, warmOllama } from './providers.js';
+import { initProjects, currentProject, allProjects, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
 import { initLibrary, openLibrary } from './ollama-library.js';
-import { loadCatalog } from './catalog.js';
-import { renderMarkdown, escapeHtml, copyButton } from './markdown.js';
-import { ACCENTS, BACKGROUNDS, HEX, accentColour, applyAppearance, slidePill, selectSegment, initSpotlight } from './appearance.js';
-import { initCanvas, openCanvas, runInWindow, canvasKind, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
+import { renderMarkdown } from './markdown.js';
+import { badgeClass, HEAVY, messageMarkup, placeCaret } from './message-view.js';
+import { initReplies, writeReply } from './reply.js';
+import { initAttachments, attached, takeAttachments, takePendingFolder, applyImageSupport, renderFolder } from './attachments.js';
+import { initKeySettings, openSettings } from './key-settings.js';
+import { initCatalogWindow, openCatalog } from './catalog-window.js';
+import { initPalette, openPalette } from './palette.js';
+import { initDrawer, setDrawer } from './drawer.js';
+import { applyAppearance, selectSegment, initSpotlight } from './appearance.js';
+import { initCanvas, openCanvas, runInWindow, closeAsk, setCanvasOpen, isCanvasOpen } from './canvas.js';
+import { canvasKind, withFiles } from './files.js';
 import { initVoice } from './voice.js';
-import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
 import { initExtras, openToolbox, applyNative } from './extras.js';
 import { initSpotify } from './spotify.js';
-import { TEXT_EXTENSIONS, IMAGE_TYPES, MAX_TEXT_CHARS, supportsImages, extensionOf, withFiles } from './files.js';
-
-const $ = (selector) => document.querySelector(selector);
-
-const PERSONAS = {
-  default: '',
-  concise: 'Be concise. Lead with the answer. Use short sentences and skip preamble and recaps.',
-  creative: 'You are an imaginative creative partner. Offer vivid, original ideas and fresh angles, and avoid clichés.',
-  coder: 'You are a senior software engineer. Give correct, production-ready code, name trade-offs and edge cases briefly, and prefer the simplest design that works.'
-};
 
 const SUGGESTIONS = {
   chat: [
@@ -46,8 +42,6 @@ const SUGGESTIONS = {
 // One press to keep a casual talk going.
 const QUICK_REPLIES = ['Tell me more', 'Say it more simply', 'What do you think?', 'Give me an example'];
 
-const MAX_ATTACHMENTS = 6;
-
 let chats = store.loadChats();
 const usedBefore = store.usedBefore();
 let settings = store.loadSettings();
@@ -55,8 +49,6 @@ if (store.lockedKeys().length) setTimeout(() => toast('A saved API key could not
 const prefs = store.loadPrefs();
 let activeId = chats.some((c) => c.id === prefs.activeChatId) ? prefs.activeChatId : null;
 const streams = new Map(); // messageId -> { chatId, controller, shown }
-let attachments = [];
-let pendingFolder = null; // picked before the chat exists
 let renamingId = null;
 let confirmDeleteId = null;
 let editingId = null;
@@ -66,8 +58,6 @@ let saveTimer = 0;
 let saveWarned = false;
 
 setAddedModels(prefs.added);
-const HEAVY = '<span class="heavy">drains free credit fast</span>';
-const canSee = (entry) => entry.images ?? supportsImages(entry.model);
 
 const activeChat = () => chats.find((c) => c.id === activeId) || null;
 // A scheduled prompt answering in another chat does not hold this one up.
@@ -75,7 +65,7 @@ const isBusy = () => [...streams.values()].some((s) => !s.background || s.chatId
 
 /* ---------- persistence and feedback ---------- */
 
-function persist() {
+function saveChats() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   if (store.saveChats(chats)) {
@@ -86,20 +76,11 @@ function persist() {
   }
 }
 
-function persistSoon() {
-  if (!saveTimer) saveTimer = setTimeout(persist, 600);
+function saveChatsSoon() {
+  if (!saveTimer) saveTimer = setTimeout(saveChats, 600);
 }
 
 const persistPrefs = () => store.savePrefs(prefs);
-
-let toastTimer = 0;
-function toast(message) {
-  const el = $('#toast');
-  el.textContent = message;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
-}
 
 /* ---------- models ---------- */
 
@@ -107,8 +88,6 @@ function currentModel() {
   const models = listModels(settings);
   return models.find((m) => m.id === prefs.model) || models[0];
 }
-
-const badgeClass = (badge) => `badge badge-${badge.toLowerCase()}`;
 
 function modelB() {
   const models = listModels(settings);
@@ -276,7 +255,7 @@ function commitRename(save) {
   renamingId = null;
   if (save && chat && value) {
     chat.title = value;
-    persist();
+    saveChats();
   }
   renderSidebar();
 }
@@ -284,7 +263,7 @@ function commitRename(save) {
 function selectChat(id) {
   activeId = id;
   editingId = null;
-  pendingFolder = null;
+  takePendingFolder();
   prefs.activeChatId = id;
   persistPrefs();
   renderSidebar();
@@ -311,7 +290,7 @@ function deleteChat(id) {
   streams.forEach((s) => { if (s.chatId === id) s.controller.abort(); });
   chats = chats.filter((c) => c.id !== id);
   confirmDeleteId = null;
-  persist();
+  saveChats();
   if (activeId === id) selectChat(null);
   else renderSidebar();
 }
@@ -344,56 +323,18 @@ function applySidebar() {
 
 /* ---------- thread ---------- */
 
-function messageMarkup(message) {
-  const action = (name, icon, label) => `<button class="act" type="button" data-action="${name}"><i class="ph ${icon}"></i><span>${label}</span></button>`;
-
-  if (message.role === 'user') {
-    const docs = message.files?.length ? `<div class="msg-files">${message.files.map((file) => `<span class="pill">${filePill(file.name)}</span>`).join('')}</div>` : '';
-    const images = (message.images || []).map((src) => `<img src="${escapeHtml(src)}" alt="Attached image">`).join('');
-    if (message.id === editingId) {
-      return `<div class="bubble editing">
-        ${images ? `<div class="msg-images">${images}</div>` : ''}
-        <textarea class="edit-input">${escapeHtml(message.content)}</textarea>
-        <div class="edit-row"><button class="btn" data-action="cancel-edit">Cancel</button><button class="btn primary" data-action="save-edit">Resend</button></div>
-      </div>`;
-    }
-    return `${images ? `<div class="msg-images">${images}</div>` : ''}${docs}
-      ${message.content ? `<div class="bubble">${escapeHtml(message.content)}</div>` : ''}
-      <div class="msg-actions">${copyButton()}${action('edit', 'ph-pencil-simple', 'Edit and resend')}${action('fork', 'ph-git-fork', 'Branch')}</div>`;
-  }
-
-  const streaming = streams.has(message.id);
-  let body;
-  if (!streaming && !message.content && message.tools?.length) {
-    body = '';
-  } else if (streaming && !message.content) {
-    body = '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span><span></span><span></span></div><small class="waiting" role="status"></small>';
-  } else {
-    const text = streaming ? message.content.slice(0, streams.get(message.id).shown) : message.content;
-    body = `<div class="reply"><div class="markdown">${renderMarkdown(text)}</div></div>`;
-  }
-  const notes = [
-      message.error ? `<div class="error-card"><i class="ph-fill ph-warning-circle"></i><span>${escapeHtml(message.error)}</span></div>${fallbackButton(message)}` : '',
-    message.stopped ? '<div class="stopped">Stopped</div>' : ''
-  ].join('');
-  const actions = streaming ? '' : `<div class="msg-actions">${message.content ? copyButton() : ''}${action('regenerate', 'ph-arrows-clockwise', 'Regenerate')}${action('retry-with', 'ph-shuffle', 'Retry with')}${action('fork', 'ph-git-fork', 'Branch')}${voteButton(message)}${message.cost === undefined ? '' : `<span class="cost" title="Estimated from text length and list price">≈$${message.cost < 0.01 ? message.cost.toFixed(4) : message.cost.toFixed(2)}</span>`}</div>`;
-  const meta = message.arena ? `<div class="msg-meta">${escapeHtml(message.model || '')}</div>` : '';
-  return `${meta}${toolChips(message.tools)}${body}${notes}${actions}`;
-}
+const messageView = (message) => messageMarkup(message, {
+  shown: streams.get(message.id)?.shown,
+  editing: message.id === editingId,
+  voted: !!message.arena && prefs.votes[message.arena]?.id === message.id,
+  cheaper: fallbackEntry(message).model
+});
 
 // After a failure, offer a cheaper free model.
 function fallbackEntry(message) {
   const models = listModels(settings);
   const pick = (name) => models.find((m) => m.id === `puter|${name}`);
   return message.modelId === 'puter|claude-haiku-5-5' ? pick('google/gemini-3.8-flash') : pick('claude-haiku-5-5');
-}
-
-const fallbackButton = (message) => `<button class="btn fallback" data-action="fallback"><i class="ph ph-arrows-clockwise"></i> Retry with ${escapeHtml(fallbackEntry(message).model)} (cheaper)</button>`;
-
-function voteButton(message) {
-  if (!message.arena || !message.content) return '';
-  const won = prefs.votes[message.arena]?.id === message.id;
-  return `<button class="act vote${won ? ' won' : ''}" type="button" data-action="vote"><i class="${won ? 'ph-fill' : 'ph'} ph-trophy"></i><span>${won ? 'Preferred' : 'Prefer this'}</span></button>`;
 }
 
 function vote(message) {
@@ -404,30 +345,14 @@ function vote(message) {
   if (prefs.votes[message.arena]?.id === message.id) delete prefs.votes[message.arena];
   else prefs.votes[message.arena] = { id: message.id, winner: message.model, loser: other.model };
   persistPrefs();
-  pair.forEach(refreshFull);
-}
-
-// An inline caret after the last character, so it never sits on top of text.
-function placeCaret(el) {
-  const markdown = el.querySelector('.reply .markdown');
-  if (!markdown) return;
-  const walker = document.createTreeWalker(markdown, NodeFilter.SHOW_TEXT,
-    (node) => (node.textContent.trim() && !node.parentElement.closest('.code-head') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  if (!last) return;
-  const caret = document.createElement('span');
-  caret.className = 'caret';
-  const end = last.textContent.trimEnd().length;
-  const rest = last.splitText(end);
-  rest.parentNode.insertBefore(caret, rest);
+  pair.forEach(rebuildMessage);
 }
 
 function createMessageElement(message, animate) {
   const el = document.createElement('article');
   el.className = `message ${message.role}${animate ? ' enter' : ''}`;
   el.dataset.id = message.id;
-  el.innerHTML = messageMarkup(message);
+  el.innerHTML = messageView(message);
   return el;
 }
 
@@ -503,7 +428,7 @@ function renderThread() {
   scrollToBottom();
 }
 
-function refreshMessage(message) {
+function updateReplyText(message) {
   const el = $(`.message[data-id="${message.id}"]`);
   if (!el) return;
   const reply = el.querySelector('.reply');
@@ -511,7 +436,7 @@ function refreshMessage(message) {
     // Update only the text so the rest of the message is not rebuilt.
     reply.querySelector('.markdown').innerHTML = renderMarkdown(message.content.slice(0, streams.get(message.id).shown));
   } else {
-    el.innerHTML = messageMarkup(message);
+    el.innerHTML = messageView(message);
   }
   if (streams.has(message.id)) placeCaret(el);
   if (pinnedToBottom) scrollToBottom();
@@ -533,7 +458,7 @@ function updateSendButton() {
   const icon = busy ? 'ph-stop-circle' : 'ph-arrow-circle-up';
   if (!button.querySelector(`.${icon}`)) button.innerHTML = `<i class="ph-fill ${icon}"></i>`;
   const text = $('#input').value;
-  button.disabled = !busy && !text.trim() && !attachments.length;
+  button.disabled = !busy && !text.trim() && !attached().length;
   const last = activeChat()?.messages.at(-1);
   $('#quickReplies').hidden = !(prefs.mode === 'chat' && !busy && !text && last?.role === 'assistant' && last.content && !last.error);
   $('#counter').textContent = text ? `${text.length.toLocaleString()} chars · ~${Math.ceil(text.length / 4).toLocaleString()} tokens` : '';
@@ -543,24 +468,9 @@ function stopStream() {
   streams.forEach((s) => { if (!s.background || s.chatId === activeId) s.controller.abort(); });
 }
 
-function systemPrompt() {
-  return prefs.persona === 'custom' ? prefs.customPrompt.trim() : PERSONAS[prefs.persona] || '';
-}
-
-// Each arena lane sees its own earlier answers, not the other model's.
-// Code mode, the default, is for building things; chat mode is for talking.
-// Programs run on the user's computer as it is, where extra libraries are rare.
-const ONLY_BUILT_IN = 'A program has to run as it is on this computer, so use only what comes with the language: the standard library of Python, C, C++ or Java. Do not use libraries that must be installed first, such as SFML, SDL, Boost, pygame, numpy or requests, unless the user names that library or you have checked that it is installed. For windows, drawing and games use tkinter in Python, Swing in Java, the Win32 API in C and C++ on Windows, or one HTML page. Never invent functions, headers or packages. If something really needs a library, say so first and give the install command.';
-const MODE_PROMPTS = {
-  code: 'You are in code mode: the user is building software. Give working, complete code. When asked for a program or script (Python, C, C++ or Java), put the whole program in one fenced code block tagged with its language: the app opens it and runs it itself, so do not save it to a file, run it with a tool or ask the user to open it. Use the file tools when the user asks for files or works on an existing or multi-file project; then read a file before changing it. Keep the explanation short.',
-  chat: 'You are in chat mode: talk like a friendly person. Match the length and tone of the message, so small talk gets a short, warm reply without headings or lists, and a follow-up question when it helps. Answer directly. Write code or change files only when asked for.'
-};
-
 // A program that was asked for opens in the Canvas and runs there. Running
 // still asks first unless the tools are on Full access.
 const ASKS_FOR_PROGRAM = /\b(make|create|write|build|run|generate|give me|program|script|game)\b/i;
-// Code a tool wrote to a file opens in the app too.
-const WRITTEN = /\.(py|jsx?|tsx?|html?|css|svg|md|c|cpp|cc|h|hpp|java|cs|go|rs|rb|php|swift|kt|sh|ps1|sql|json|ya?ml|toml|xml|vue|svelte|lua|r|dart)$/i;
 const SAVE_AS = { python: 'main.py', py: 'main.py', c: 'main.c', cpp: 'main.cpp', 'c++': 'main.cpp', html: 'index.html', svg: 'image.svg' };
 
 // Offers to keep a program that was only shown, without replacing any file.
@@ -649,263 +559,9 @@ $('#appMode').addEventListener('click', (event) => {
   if (button) setMode(button.dataset.appmode);
 });
 
-function historyFor(chat, reply, entry) {
-  const vision = canSee(entry);
-  let end = chat.messages.indexOf(reply);
-  while (reply.arena && chat.messages[end - 1]?.arena === reply.arena) end -= 1;
-  const before = chat.messages.slice(0, end);
-  const lane = reply.lane || 0;
-  const hasLane = new Set(before.filter((m) => m.arena && (m.lane || 0) === lane && m.content).map((m) => m.arena));
-  // What tools returned long ago is recalled only briefly.
-  const recent = new Set(before.filter((m) => m.tools?.length).slice(-2));
-  const history = before
-    // A reply stopped or failed before it said anything still closes its request;
-    // left out, the model takes that request as waiting and goes back to it.
-    .filter((m) => m.role === 'user' || ((m.content || m.stopped || m.error || m.tools?.length) && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
-    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? (stripThoughts(m.content) || '(That request ended without an answer and is over.)') + toolMemory(m.tools, recent.has(m) ? 1500 : 300) : m.content, m.files), images: vision ? m.images : undefined }))
-    .filter((m) => m.role !== 'assistant' || m.content);
-  const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
-  const last = before.findLast((m) => m.role === 'user')?.content || '';
-  const coding = prefs.mode !== 'chat' || wantsCode(last, before.findLast((m) => m.role === 'assistant')?.content);
-  const system = [MODE_PROMPTS[prefs.mode] || MODE_PROMPTS.code, coding && ONLY_BUILT_IN, systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
-  if (system) history.unshift({ role: 'system', content: system });
-  return history;
-}
-
-// only names the tools a run may use: a scheduled one gets no way to change things.
-async function run(chat, reply, entry, { only, background } = {}) {
-  const state = { chatId: chat.id, controller: new AbortController(), shown: 0, background };
-  const { signal } = state.controller;
-  streams.set(reply.id, state);
-  if (chat.id === activeId) refreshFull(reply);
-  updateSendButton();
-  updateStatus();
-
-  // Say what is taking so long while nothing has arrived.
-  const started = Date.now();
-  const waiting = setInterval(() => {
-    const note = $(`.message[data-id="${reply.id}"] .waiting`);
-    const seconds = Math.round((Date.now() - started) / 1000);
-    if (!note || seconds < 5) return;
-    note.textContent = `Waiting for ${entry.source}… ${seconds}s${seconds < 20 ? '' : '. It is slow right now: press Stop to try a lighter model.'}`;
-  }, 1000);
-
-  // Reveal buffered text a little each frame so bursts arrive smoothly.
-  let frame = 0;
-  const reveal = () => {
-    frame = 0;
-    const behind = reply.content.length - state.shown;
-    if (behind <= 0) return;
-    state.shown += prefs.reduceMotion ? behind : Math.max(2, Math.ceil(behind / 10));
-    refreshMessage(reply);
-    frame = requestAnimationFrame(reveal);
-  };
-
-  try {
-    const messages = historyFor(chat, reply, entry);
-    // Arena only compares answers, so neither side gets to act.
-    const offered = reply.arena ? [] : await unlessStopped(availableTools(), signal);
-    const asked = chat.messages[chat.messages.indexOf(reply) - 1]?.content || '';
-    // These take tool descriptions of their own and count every token sent.
-    const keyed = ['gemini', 'openrouter', 'groq', 'openai', 'anthropic'].includes(entry.provider);
-    // Groq's free keys take few tokens a minute and few requests a day.
-    const tight = entry.provider === 'groq';
-    const allowed = only ? offered.filter((t) => only.includes(t.name)) : keyed && !needsTools(asked) ? [] : offered;
-    const tools = entry.provider === 'ollama' && !only
-      ? await unlessStopped(routeTools(asked, allowed, (choices) => chooseRoute(settings.ollamaUrl, entry.model, asked, choices, signal)), signal)
-      : allowed;
-    const plain = entry.provider === 'ollama' && !wantsCode(asked, chat.messages[chat.messages.indexOf(reply) - 2]?.content);
-    if (plain) {
-      if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
-      messages[0] = { ...messages[0], content: [messages[0].content, 'This message is not about coding. Answer in words only: no code and no scripts.'].filter(Boolean).join('\n\n') };
-    }
-    if (tools.length) {
-      if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
-      messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools, entry.provider === 'ollama', keyed)].filter(Boolean).join('\n\n') };
-    }
-    let continuing = false; // the next part belongs straight after the last
-    let reminded = false;
-    let taken = false; // a handed-back command was run for a local model
-    let failures = 0; // tool calls that failed one after another
-    let written = null; // the last program the model saved to a file
-    const searches = []; // what web searches returned, to check the answer against
-    const local = entry.provider === 'ollama';
-    // A small model can go round in circles; these say when to stop it.
-    const made = new Set(); // calls already made for this reply
-    let circled = false;
-    let carried = 0; // times a cut off reply was asked to continue
-    const queued = []; // further calls from the same reply, still to run
-    const answers = []; // their results, sent back together
-    let spoken = ''; // the reply that made them
-    for (let step = 0; ; step += 1) {
-      const before = !reply.content ? '' : continuing ? reply.content : `${reply.content}\n\n`;
-      continuing = false;
-      let raw = '';
-      const direct = !step && local && !only ? searchFirst(asked, tools) : null;
-      if (direct) raw = `<tool_call>${JSON.stringify({ name: direct.name, arguments: direct.args })}</tool_call>`;
-      const halt = new AbortController();
-      const next = queued.shift();
-      const { cut } = direct || next ? { cut: false } : await streamChat({
-        entry,
-        settings,
-        messages: local ? messages : compact(messages, tight),
-        onFit: (what) => toast(what === 'reply' ? `${entry.source} only lets this key write a little per minute, so long replies arrive in parts.` : `Older parts of this chat were shortened to fit ${entry.source}'s limit.`),
-        onWait: (seconds) => toast(`${entry.source} rate limit: going on in ${seconds} seconds.`),
-        signal: local ? AbortSignal.any([signal, halt.signal]) : signal,
-        temperature: prefs.useTemperature ? prefs.temperature : undefined,
-        tools: tight ? likelyTools(nativeTools(tools), asked, 6000) : nativeTools(tools),
-        onText: (text) => {
-          if (signal.aborted || halt.signal.aborted) return;
-          raw += text;
-          const once = local ? runaway(raw) : null;
-          if (once !== null) {
-            raw = once;
-            halt.abort();
-          }
-          const shown = tools.length ? visibleText(raw) : raw;
-          const visible = local ? tidy(shown) : shown;
-          if (visible) reply.content = before + visible;
-          persistSoon();
-          if (!frame) frame = requestAnimationFrame(reveal);
-        }
-      }).catch((error) => {
-        // Stopped by the app for repeating itself: what it said once stands.
-        if (halt.signal.aborted && !signal.aborted) return { cut: false };
-        throw error;
-      });
-      let call = next || (tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null);
-      if (!next) {
-        spoken = call?.raw || '';
-        if (call && !call.broken && !local) {
-          const more = laterCalls(raw, call, tools.map((t) => t.name));
-          queued.push(...more);
-          if (more.length) spoken = raw;
-        }
-      }
-      // A command quoted after it has run is not run a second time.
-      if (!call && !taken && !cut && !halt.signal.aborted && !signal.aborted && entry.provider === 'ollama' && !made.size && step < MAX_STEPS) {
-        call = takeOver(raw, chat.messages[chat.messages.indexOf(reply) - 1]?.content || '', tools.map((t) => t.name));
-        taken = !!call;
-      }
-      if (!call) {
-        if (!reminded && !(local && made.size) && !cut && !halt.signal.aborted && !signal.aborted && tools.length && step < MAX_STEPS && handedBack(raw, tools.map((t) => t.name))) {
-          reminded = true;
-          reply.content = before.trimEnd();
-          messages.push({ role: 'assistant', content: raw }, { role: 'user', content: CALL_IT });
-          continue;
-        }
-        // A reply that did not fit is asked to carry on where it stopped.
-        if (!cut || halt.signal.aborted || signal.aborted || step >= MAX_STEPS || (local && carried >= 2)) break;
-        carried += 1;
-        continuing = true;
-        messages.push({ role: 'assistant', content: raw }, { role: 'user', content: 'Your reply was cut off at the length limit. Continue exactly where it stopped, without repeating anything.' });
-        continue;
-      }
-      // A call with no closing tag ran out of room before it was finished.
-      const unfinished = call.broken && (cut || !/<\/(tool_call|function_call)>/.test(raw));
-      // The call itself is shown as a step, not as part of the answer.
-      const said = local ? tidy(call.before || '') : call.before;
-      reply.content = said ? before + said : before.trimEnd();
-      if (step >= MAX_STEPS) {
-        reply.error = `Stopped after ${MAX_STEPS} tool steps. Ask it to continue.`;
-        break;
-      }
-      // A model stuck on a failing tool is not allowed to go on forever.
-      if (failures >= 3) {
-        reply.content ||= 'I stopped after three tool calls in a row failed. The steps above show why.';
-        break;
-      }
-      // The same call again, or a third search, gets no result: it is told to
-      // answer, and stopped if it still will not.
-      const key = `${call.name} ${JSON.stringify(call.args)}`;
-      if (local && !call.broken && (made.has(key) || (call.name === 'web_search' && searches.length >= 2))) {
-        if (circled) {
-          const last = reply.tools?.at(-1)?.output || '';
-          reply.content ||= last ? `\`\`\`\n${last.slice(0, 1500)}\n\`\`\`` : 'The model kept repeating itself, so I stopped it.';
-          break;
-        }
-        circled = true;
-        messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: 'You already have that result above. Do not call a tool again: answer my message now.' });
-        continue;
-      }
-      made.add(key);
-      const done = { name: call.name, summary: summarize(call) };
-      (reply.tools ||= []).push(done);
-      refreshFull(reply);
-      // Only what was offered may run, whatever the model asks for.
-      const result = call.broken || !tools.some((t) => t.name === call.name)
-        ? { ok: false, output: unfinished ? 'Your tool call was cut off at the length limit and did not run. Send a shorter one: write a long file in several write_file calls, using "append": true after the first.' : call.broken ? 'The tool call was not valid JSON. Send it again.' : `The tool ${call.name} is not available here. Use only the listed tools.` }
-        : await unlessStopped(window.omni.agent.call(call.name, call.args), signal).catch((error) => {
-          if (signal.aborted) window.omni.agent.cancel(); // ends the command itself too
-          Object.assign(done, { ok: false, output: 'Stopped' });
-          throw error;
-        });
-      Object.assign(done, { ok: result.ok, output: result.output.slice(0, 4000), ...(result.undo ? { undo: result.undo } : {}) });
-      persist();
-      refreshFull(reply);
-      if (signal.aborted) throw new Error('Stopped');
-      failures = result.ok ? 0 : failures + 1;
-      const extension = String(call.args?.path || '').match(WRITTEN)?.[1].toLowerCase();
-      if (result.ok && /(write|create|save)\w*file/i.test(call.name) && extension && typeof call.args.content === 'string') {
-        if (!call.args.append) written = { lang: extension, code: call.args.content };
-        if (/^(py|c|cc|cpp|java|html?|svg)$/.test(extension)) done.file = String(call.args.path);
-        // The linked editor follows along with what the model writes.
-        if (prefs.linkedEditor && window.omni.files) window.omni.files.openIn(prefs.linkedEditor, String(call.args.path));
-      }
-      if (result.show) {
-        done.file = result.show;
-        if (chat.id === activeId) showFile(result.show, true);
-      }
-      if (done.file) {
-        persist();
-        refreshFull(reply);
-      }
-      const enough = failures >= 3 ? '\n\nThree tool calls in a row have failed. Do not call another: tell the user what failed and what they can do.' : '';
-      if (call.name === 'web_search' && result.ok) searches.push(result.output);
-      answers.push(resultMessage(call.name, result) + enough);
-      if (queued.length) continue;
-      messages.push({ role: 'assistant', content: spoken }, { role: 'user', content: answers.splice(0).join('\n\n') });
-    }
-    if (plain) reply.content = dropCode(reply.content);
-    if (local && reply.content && !signal.aborted) reply.content += factNote(reply.content, searches);
-    if (!reply.content && !reply.tools) reply.error = 'The model returned an empty response.';
-    else if (entry.provider === 'puter') estimateCost(reply, entry, chat);
-    if (!signal.aborted && !background) runInApp(reply, chat, written);
-  } catch (error) {
-    if (signal.aborted) {
-      reply.stopped = true;
-    } else {
-      reply.error = describeError(error);
-      console.warn('Generation failed:', reply.error);
-    }
-  } finally {
-    clearInterval(waiting);
-    cancelAnimationFrame(frame);
-    streams.delete(reply.id);
-    persist();
-    refreshMessage(reply);
-    updateSendButton();
-    updateStatus();
-  }
-}
-
-// Puter reports no per-reply price, so this uses about 4 characters per token.
-async function estimateCost(reply, entry, chat) {
-  const sent = historyFor(chat, reply, entry).reduce((sum, m) => sum + m.content.length, 0);
-  try {
-    const model = (await loadCatalog()).find((m) => m.id === entry.model || m.aliases.includes(entry.model));
-    if (!model || !chat.messages.includes(reply)) return;
-    reply.cost = (sent * model.rates[0] + reply.content.length * model.rates[1]) / 4e6;
-    persist();
-    if (!streams.has(reply.id)) refreshFull(reply);
-  } catch (error) {
-    console.warn('No price for this reply', error);
-  }
-}
-
-function refreshFull(message) {
+function rebuildMessage(message) {
   const el = $(`.message[data-id="${message.id}"]`);
-  if (el) el.innerHTML = messageMarkup(message);
+  if (el) el.innerHTML = messageView(message);
 }
 
 function generate(chat, only) {
@@ -916,14 +572,14 @@ function generate(chat, only) {
   }));
   chat.messages.push(...replies);
   chat.updatedAt = Date.now();
-  persist();
+  saveChats();
   renderSidebar();
   if (chat.id === activeId) {
     replies.forEach((reply) => appendMessage(reply, true));
     pinnedToBottom = true;
     scrollToBottom();
   }
-  replies.forEach((reply, i) => run(chat, reply, entries[i]));
+  replies.forEach((reply, i) => writeReply(chat, reply, entries[i]));
 }
 
 // Runs a scheduled prompt in a chat of its own, without leaving the one open.
@@ -933,10 +589,10 @@ async function runSchedule(schedule) {
   const reply = { id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id };
   chat.messages.push(reply);
   chats.push(chat);
-  persist();
+  saveChats();
   renderSidebar();
   toast(`Running "${schedule.title}"`);
-  await run(chat, reply, entry, { only: ['web_search', 'web_fetch'], background: true });
+  await writeReply(chat, reply, entry, { only: ['web_search', 'web_fetch'], background: true });
   window.omni?.notify(schedule.title, reply.error || reply.content.replace(/[#*`>]/g, ''));
 }
 
@@ -949,7 +605,7 @@ function checkSchedules() {
   }
 }
 
-function launch() {
+function animateSend() {
   const button = $('#sendBtn');
   button.classList.remove('launch');
   void button.offsetWidth; // restart the animation
@@ -959,28 +615,26 @@ function launch() {
 function send() {
   const input = $('#input');
   const content = input.value.trim();
-  if (!content && !attachments.length) return;
+  if (!content && !attached().length) return;
   if (isBusy()) return toast('A reply is still generating. Press Esc to stop it first.');
 
   let chat = activeChat();
   if (!chat) {
-    const title = content.replace(/\s+/g, ' ').slice(0, 48) || attachments[0].name;
-    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [], folder: pendingFolder || undefined, project: currentProject()?.id };
-    pendingFolder = null;
+    const title = content.replace(/\s+/g, ' ').slice(0, 48) || attached()[0].name;
+    chat = { id: store.uid(), title, createdAt: Date.now(), updatedAt: Date.now(), messages: [], folder: takePendingFolder(), project: currentProject()?.id };
     chats.push(chat);
     activeId = prefs.activeChatId = chat.id;
     persistPrefs();
     $('#thread').replaceChildren();
   }
 
-  const message = { id: store.uid(), role: 'user', content, images: attachments.filter((a) => a.url).map((a) => a.url), files: attachments.filter((a) => !a.url).map(({ name, text }) => ({ name, text })) };
+  const files = takeAttachments();
+  const message = { id: store.uid(), role: 'user', content, images: files.filter((a) => a.url).map((a) => a.url), files: files.filter((a) => !a.url).map(({ name, text }) => ({ name, text })) };
   chat.messages.push(message);
   appendMessage(message, true);
-  launch();
+  animateSend();
 
   input.value = '';
-  attachments = [];
-  renderAttachments();
   autosize();
   generate(chat);
 }
@@ -1006,7 +660,7 @@ function regenerate(messageId, chosen) {
   const reply = { id: store.uid(), role: 'assistant', content: '', model: entry.model, modelId: entry.id, arena: old.arena, lane: old.lane };
   chat.messages[index] = reply;
   renderThread();
-  run(chat, reply, entry);
+  writeReply(chat, reply, entry);
 }
 
 function fork(messageId) {
@@ -1021,7 +675,7 @@ function fork(messageId) {
     project: chat.project
   };
   chats.push(copy);
-  persist();
+  saveChats();
   selectChat(copy.id);
   toast('Branched into a new chat');
 }
@@ -1075,118 +729,6 @@ function togglePreview(button) {
   button.innerHTML = open ? '<i class="ph ph-play"></i><span>Preview</span>' : '<i class="ph-fill ph-code"></i><span>Code</span>';
 }
 
-/* ---------- attachments ---------- */
-
-// Screenshots are downscaled so chat history fits in localStorage.
-async function compressImage(file) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const context = canvas.getContext('2d');
-  context.fillStyle = '#fff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const png = canvas.toDataURL('image/png');
-  const jpeg = canvas.toDataURL('image/jpeg', 0.85);
-  return png.length <= jpeg.length ? png : jpeg;
-}
-
-const imagesAllowed = () => (prefs.arena ? [currentModel(), modelB()] : [currentModel()]).every(canSee);
-
-function applyImageSupport() {
-  const images = imagesAllowed();
-  $('#fileInput').accept = [...[...TEXT_EXTENSIONS, ...DOCUMENT_EXTENSIONS].map((e) => `.${e}`), ...(images ? IMAGE_TYPES : [])].join(',');
-  $('#attachBtn').title = images ? 'Attach images or text files' : 'Attach text files (this model cannot read images)';
-  $('#dropHint').textContent = `${images ? 'PNG, JPG, WebP, ' : ''}${[...DOCUMENT_EXTENSIONS, ...TEXT_EXTENSIONS].join(', ')}`;
-  if (!images && attachments.some((a) => a.url)) {
-    attachments = attachments.filter((a) => !a.url);
-    renderAttachments();
-    toast('Removed images: this model cannot read them.');
-  }
-}
-
-async function addFiles(files) {
-  for (const file of files) {
-    if (attachments.length >= MAX_ATTACHMENTS) {
-      toast(`Up to ${MAX_ATTACHMENTS} attachments per message.`);
-      break;
-    }
-    try {
-      if (IMAGE_TYPES.includes(file.type)) {
-        if (!imagesAllowed()) {
-          toast('This model cannot read images.');
-          continue;
-        }
-        attachments.push({ id: store.uid(), name: file.name || 'image', url: await compressImage(file) });
-      } else if (TEXT_EXTENSIONS.includes(extensionOf(file.name))) {
-        if (file.size > MAX_TEXT_CHARS * 4) throw new Error('too large');
-        const text = await file.text();
-        if (text.length > MAX_TEXT_CHARS) throw new Error('too large');
-        if (text.includes('\0')) throw new Error('binary');
-        attachments.push({ id: store.uid(), name: file.name, text });
-      } else if (DOCUMENT_EXTENSIONS.includes(extensionOf(file.name))) {
-        attachments.push({ id: store.uid(), name: file.name, text: await readDocument(file) });
-      } else {
-        toast(`${file.name}: that file type is not supported.`);
-      }
-    } catch (error) {
-      const why = { 'too large': 'is too large to attach', 'no text': 'has no readable text (a scan?)' }[error.message] || 'could not be read';
-      console.warn('Attachment failed', error);
-      toast(`${file.name || 'That file'} ${why}.`);
-    }
-  }
-  renderAttachments();
-}
-
-const filePill = (name) => `<i class="ph ph-file-text"></i><span class="file-name">${escapeHtml(name)}</span>`;
-
-function renderAttachments() {
-  const tray = $('#attachments');
-  const known = new Set([...tray.children].map((el) => el.dataset.id));
-  const wanted = new Set(attachments.map((a) => a.id));
-  [...tray.children].forEach((el) => { if (!wanted.has(el.dataset.id)) el.remove(); });
-  for (const item of attachments) {
-    if (known.has(item.id)) continue;
-    const el = document.createElement('figure');
-    el.dataset.id = item.id;
-    el.className = item.url ? 'thumbnail' : 'pill';
-    el.innerHTML = `${item.url ? `<img src="${item.url}" alt="${escapeHtml(item.name)}">` : filePill(item.name)}<button type="button" title="Remove"><i class="ph ph-x"></i></button>`;
-    tray.appendChild(el);
-  }
-  updateSendButton();
-}
-
-/* ---------- folder chat ---------- */
-
-function renderFolder() {
-  const folder = activeChat()?.folder || pendingFolder;
-  const chip = $('#folderChip');
-  chip.hidden = !folder;
-  if (folder) chip.querySelector('span').textContent = `${folder.name}: ${folder.files.length} file${folder.files.length === 1 ? '' : 's'} shared with every message`;
-}
-
-function setFolder(folder) {
-  const chat = activeChat();
-  if (chat) {
-    chat.folder = folder;
-    persist();
-  } else {
-    pendingFolder = folder;
-  }
-  renderFolder();
-}
-
-async function addFolder(list) {
-  if (!list.length) return;
-  const { skipped, ...folder } = await readFolder(list);
-  if (!folder.files.length) return toast('No readable text or code files in that folder.');
-  setFolder(folder);
-  toast(`Added ${folder.files.length} files${skipped ? `, skipped ${skipped} (large, binary, build or secret files)` : ''}.`);
-}
-
 function autosize() {
   const input = $('#input');
   input.style.height = 'auto';
@@ -1220,40 +762,6 @@ function setPersona(value) {
   if (value === 'custom') $('#customPrompt').focus();
 }
 
-/* ---------- customize drawer ---------- */
-
-const RANGES = { fontSize: ['#fontOut', (v) => `${v}px`], speed: ['#speedOut', (v) => `${v}x`], temperature: ['#tempOut', (v) => v.toFixed(1)] };
-
-function renderDrawer() {
-  $('#swatches').innerHTML = Object.entries(ACCENTS).map(([key, [name, hex]]) =>
-    `<button type="button" data-accent="${key}" title="${name}" aria-label="${name}" class="${prefs.accent === key ? 'active' : ''}" style="--c:${hex}"><i class="ph-bold ph-check"></i></button>`).join('');
-  $('#backgrounds').innerHTML = Object.entries(BACKGROUNDS).map(([key, [name, , , raised]]) =>
-    `<button type="button" data-background="${key}" title="${name}" aria-label="${name}" class="${(prefs.background || 'midnight') === key ? 'active' : ''}" style="--c:${raised}"><i class="ph-bold ph-check"></i></button>`).join('');
-  $('#accentPick').value = accentColour(prefs.accent).toLowerCase();
-  if (document.activeElement !== $('#accentHex')) $('#accentHex').value = accentColour(prefs.accent);
-  for (const [name, [output, format]] of Object.entries(RANGES)) {
-    $(`#${name}`).value = prefs[name];
-    $(output).textContent = format(prefs[name]);
-  }
-  $('#temperature').disabled = !prefs.useTemperature;
-  $('#useTemperature').checked = prefs.useTemperature;
-  $('#reduceMotion').checked = prefs.reduceMotion;
-}
-
-function updateAppearance(name, value) {
-  prefs[name] = value;
-  persistPrefs();
-  applyAppearance(prefs);
-  renderDrawer();
-  requestAnimationFrame(() => slidePill($('#personas')));
-}
-
-function setDrawer(open) {
-  if (open) renderDrawer();
-  $('#drawer').classList.toggle('open', open);
-  $('#drawer').inert = !open;
-}
-
 /* ---------- overlays: palette and settings ---------- */
 
 const isOpen = (selector) => $(selector).classList.contains('open');
@@ -1265,19 +773,14 @@ const openDialogs = () => [...document.querySelectorAll('.overlay.open')].filter
 
 function closeOverlays() {
   openDialogs().forEach((el) => el.classList.remove('open'));
-  retryId = null;
   setDrawer(false);
   closeMenus();
 }
 
-let retryId = null; // message awaiting a model choice
-let paletteItems = [];
-let paletteIndex = 0;
-
-function commands() {
+// What the palette lists: models to retry a message with, or everything.
+function commands(retryId) {
   if (retryId) {
-    const id = retryId;
-    return listModels(settings).map((m) => ({ group: `Retry with: ${m.group}`, icon: 'ph-shuffle', label: m.model, detail: m.source, badge: m.badge, heavy: m.heavy, run: () => regenerate(id, m) }));
+    return listModels(settings).map((m) => ({ group: `Retry with: ${m.group}`, icon: 'ph-shuffle', label: m.model, detail: m.source, badge: m.badge, heavy: m.heavy, run: () => regenerate(retryId, m) }));
   }
   return [
     { group: 'Actions', icon: 'ph-toolbox', label: 'Prompt library', run: () => openToolbox('prompts') },
@@ -1304,213 +807,6 @@ function commands() {
   ];
 }
 
-function renderPalette() {
-  const terms = $('#paletteInput').value.trim().toLowerCase().split(/\s+/);
-  paletteItems = commands().filter((c) => {
-    const haystack = `${c.label} ${c.detail || ''} ${c.group} ${c.badge || ''}`.toLowerCase();
-    return terms.every((term) => haystack.includes(term));
-  });
-  paletteIndex = Math.max(0, Math.min(paletteIndex, paletteItems.length - 1));
-  let group = '';
-  $('#paletteList').innerHTML = paletteItems.map((c, i) => {
-    const heading = c.group === group ? '' : `<div class="menu-group">${escapeHtml(group = c.group)}</div>`;
-    const selected = i === paletteIndex;
-    return `${heading}<button class="menu-item${selected ? ' selected' : ''}" data-index="${i}">
-      <i class="${c.active ? 'ph-fill ph-check-circle' : `${selected ? 'ph-fill' : 'ph'} ${c.icon}`}"></i>
-      <span class="menu-name">${escapeHtml(c.label)}${c.detail ? `<small>${escapeHtml(c.detail)}</small>` : ''}${c.heavy ? HEAVY : ''}</span>
-      ${c.badge ? `<span class="${badgeClass(c.badge)}">${c.badge}</span>` : ''}
-    </button>`;
-  }).join('') || '<div class="list-empty">Nothing matches</div>';
-  $('#paletteList .selected')?.scrollIntoView({ block: 'nearest' });
-}
-
-function openPalette(retry) {
-  closeOverlays();
-  retryId = retry || null;
-  $('#paletteInput').value = '';
-  paletteIndex = 0;
-  renderPalette();
-  $('#paletteOverlay').classList.add('open');
-  $('#paletteInput').focus();
-}
-
-function runPaletteItem(index) {
-  const item = paletteItems[index];
-  if (!item) return;
-  closeOverlays();
-  $('#input').focus();
-  item.run();
-}
-
-function showKeyTab(tab) {
-  selectSegment($('#keyTabs'), $(`#keyTabs [data-tab="${tab}"]`));
-  document.querySelectorAll('#settingsForm fieldset').forEach((el) => { el.hidden = el.dataset.tab !== tab; });
-}
-
-const chosenModels = (form, provider) => form.elements[`${provider}Models`].value.split(',').map((name) => name.trim()).filter(Boolean);
-
-function renderChips(box, models) {
-  const chosen = new Set(chosenModels($('#settingsForm'), box.dataset.chips));
-  box.innerHTML = models.map((id) => `<button type="button" class="${chosen.has(id) ? 'active' : ''}" aria-pressed="${chosen.has(id)}" data-chip="${escapeHtml(id)}"><i class="${chosen.has(id) ? 'ph-fill ph-check-circle' : 'ph ph-circle'}"></i>${escapeHtml(id)}</button>`).join('');
-  box.hidden = !models.length;
-}
-
-async function checkKey(row) {
-  const { provider } = row.dataset;
-  const form = $('#settingsForm');
-  const status = row.querySelector('span');
-  const box = $(`[data-chips="${provider}"]`);
-  const button = row.querySelector('button');
-  const values = {};
-  for (const name of Object.keys(store.DEFAULT_SETTINGS)) values[name] = form.elements[name].value.trim();
-  if (provider === 'ollama') {
-    status.textContent = 'Looking…';
-    const { running, models } = await loadOllama(values.ollamaUrl);
-    status.textContent = !running ? 'Ollama is not answering there. Is it running?'
-      : models.length ? `Found ${models.join(', ')}. Pick one in the model menu.` : 'Ollama is running but has no models yet.';
-    return renderModelPill();
-  }
-  if (provider === 'custom' ? !values.customBase : !values[`${provider}Key`]) {
-    status.textContent = provider === 'custom' ? 'Enter the base URL first.' : 'Enter a key first.';
-    return;
-  }
-  button.disabled = true;
-  status.textContent = 'Checking…';
-  try {
-    const models = await listProviderModels(provider, values);
-    status.textContent = `Connected. Click to pick from ${models.length} models.`;
-    const chosen = new Set(chosenModels(form, provider));
-    box.models = [...models.filter((id) => chosen.has(id)), ...models.filter((id) => !chosen.has(id))];
-    renderChips(box, box.models);
-  } catch (error) {
-    status.textContent = describeError(error);
-    box.hidden = true;
-  } finally {
-    button.disabled = false;
-  }
-}
-
-function toggleChip(chip) {
-  const box = chip.closest('[data-chips]');
-  const form = $('#settingsForm');
-  const names = new Set(chosenModels(form, box.dataset.chips));
-  if (!names.delete(chip.dataset.chip)) names.add(chip.dataset.chip);
-  form.elements[`${box.dataset.chips}Models`].value = [...names].join(', ');
-  const scroll = box.scrollTop;
-  renderChips(box, box.models);
-  box.scrollTop = scroll;
-}
-
-function openSettings() {
-  closeOverlays();
-  const form = $('#settingsForm');
-  for (const [name, value] of Object.entries(settings)) {
-    if (form.elements[name]) form.elements[name].value = value;
-  }
-  document.querySelectorAll('[data-chips]').forEach((box) => { box.hidden = true; });
-  document.querySelectorAll('.key-check span').forEach((el) => { el.textContent = ''; });
-  $('#signOutBtn').hidden = !window.puter?.auth?.isSignedIn?.();
-  $('#settingsOverlay').classList.add('open');
-  showKeyTab('gemini');
-  form.elements.geminiKey.focus();
-}
-
-function saveSettings(event) {
-  event.preventDefault();
-  const form = $('#settingsForm');
-  const next = {};
-  for (const name of Object.keys(store.DEFAULT_SETTINGS)) next[name] = form.elements[name].value.trim();
-  if (next.customBase && !/^https?:\/\//i.test(next.customBase)) {
-    return toast('The base URL must start with http:// or https://');
-  }
-  if (next.customBase && !next.customModels) return toast('Add at least one model ID for the custom endpoint.');
-  const added = ['gemini', 'anthropic', 'openai', 'openrouter', 'groq', 'custom'].find((p) => {
-    const field = p === 'custom' ? 'customBase' : `${p}Key`;
-    return next[field] && next[field] !== settings[field];
-  });
-  const before = new Set(listModels(settings).map((m) => m.id));
-  const saved = store.saveSettings(next);
-  settings = saved.settings;
-  forgetLimits();
-  if (saved.failed === 'space') return toast('Settings could not be saved: local storage is full.');
-  if (saved.failed === 'keys') return toast('The key could not be stored safely, so it was not saved. Try again after restarting OmniChat.');
-  closeOverlays();
-  const models = listModels(settings);
-  const listed = (id) => models.some((m) => m.id === id);
-  // A selected key model that was renamed or removed moves to another of the
-  // same provider, instead of dropping back to a Puter one.
-  const sibling = (id) => models.find((m) => m.badge === 'BYOK' && m.provider === String(id).split('|')[0]);
-  const fresh = models.find((m) => m.badge === 'BYOK' && !before.has(m.id));
-  const keyed = added && !String(prefs.model).startsWith(`${added}|`) && models.find((m) => m.provider === added);
-  const chosen = fresh || keyed || (!listed(prefs.model) && sibling(prefs.model));
-  if (!listed(prefs.modelB) && sibling(prefs.modelB)) setModel(sibling(prefs.modelB).id, 'B');
-  if (chosen) setModel(chosen.id);
-  else renderModelPill();
-  toast(chosen ? `Saved. Now using ${chosen.model}` : 'Settings saved');
-}
-
-/* ---------- model catalog ---------- */
-
-let catalog = [];
-let catalogSlot = 'A';
-const CATALOG_LIMIT = 60;
-
-async function openCatalog(slot) {
-  closeOverlays();
-  catalogSlot = slot;
-  $('#catalogInput').value = '';
-  $('#catalogOverlay').classList.add('open');
-  $('#catalogInput').focus();
-  $('#catalogList').innerHTML = '<div class="list-empty">Loading Puter models…</div>';
-  try {
-    catalog = await loadCatalog();
-    renderCatalog();
-  } catch (error) {
-    console.warn('Model list failed', error);
-    $('#catalogList').innerHTML = '<div class="list-empty">Could not load the model list. Check your connection and reopen.</div>';
-  }
-}
-
-function renderCatalog() {
-  const terms = $('#catalogInput').value.trim().toLowerCase().split(/\s+/);
-  const defaults = new Set(listModels(settings).filter((m) => m.group.startsWith('Free')).map((m) => m.model));
-  const mine = new Set(prefs.added.map((m) => m.id));
-  const matches = catalog.filter((m) => !defaults.has(m.id) && terms.every((t) => `${m.id} ${m.name} ${m.source}`.toLowerCase().includes(t)));
-  matches.sort((a, b) => Number(mine.has(b.id)) - Number(mine.has(a.id)));
-  const rows = matches.slice(0, CATALOG_LIMIT).map((m) => `<div class="catalog-row">
-      <button class="menu-item" data-pick="${escapeHtml(m.id)}" title="${escapeHtml(m.id)}">
-        <i class="${mine.has(m.id) ? 'ph-fill ph-check-circle' : 'ph ph-plus-circle'}"></i>
-        <span class="menu-name">${escapeHtml(m.name)}<small>${escapeHtml(m.source)} · ${m.price}</small></span>${m.heavy ? HEAVY : ''}
-      </button>${mine.has(m.id) ? `<button class="icon-btn" data-drop="${escapeHtml(m.id)}" title="Remove from my list"><i class="ph ph-trash"></i></button>` : ''}
-    </div>`);
-  if (matches.length > CATALOG_LIMIT) rows.push(`<div class="list-empty">${matches.length - CATALOG_LIMIT} more. Type to narrow the list.</div>`);
-  $('#catalogList').innerHTML = rows.join('') || '<div class="list-empty">No model matches</div>';
-}
-
-function saveAdded(list) {
-  prefs.added = list;
-  setAddedModels(list);
-  persistPrefs();
-}
-
-$('#catalogInput').addEventListener('input', renderCatalog);
-$('#catalogClose').addEventListener('click', closeOverlays);
-$('#catalogList').addEventListener('click', (event) => {
-  const drop = event.target.closest('[data-drop]');
-  if (drop) {
-    saveAdded(prefs.added.filter((m) => m.id !== drop.dataset.drop));
-    renderModelPill();
-    return renderCatalog();
-  }
-  const pick = event.target.closest('[data-pick]');
-  if (!pick) return;
-  const model = catalog.find((m) => m.id === pick.dataset.pick);
-  if (!prefs.added.some((m) => m.id === model.id)) saveAdded([...prefs.added, { id: model.id, heavy: model.heavy, images: model.images }]);
-  setModel(`puter|${model.id}`, catalogSlot);
-  closeOverlays();
-  $('#input').focus();
-});
-
 /* ---------- window controls ---------- */
 
 async function togglePin() {
@@ -1526,7 +822,7 @@ async function togglePin() {
 
 $('#minBtn').addEventListener('click', () => window.omni?.minimize());
 $('#maxBtn').addEventListener('click', () => window.omni?.maximize());
-$('#closeBtn').addEventListener('click', () => { persist(); window.omni?.close(); });
+$('#closeBtn').addEventListener('click', () => { saveChats(); window.omni?.close(); });
 $('#pinBtn').addEventListener('click', togglePin);
 window.omni?.onMaximizeChange((maximized) => {
   $('#maxBtn').title = maximized ? 'Restore' : 'Maximize';
@@ -1571,7 +867,7 @@ $('#chatList').addEventListener('click', (event) => {
   if (action === 'pin') {
     const chat = chats.find((c) => c.id === id);
     chat.pinned = !chat.pinned;
-    persist();
+    saveChats();
     renderSidebar();
   } else if (action === 'rename') {
     renamingId = id;
@@ -1652,8 +948,8 @@ $('#thread').addEventListener('click', (event) => {
     window.omni.agent.undo(step.undo).then((result) => {
       if (!result?.ok) return toast(result?.output || 'It could not be undone.');
       step.undone = true;
-      persist();
-      refreshFull(message);
+      saveChats();
+      rebuildMessage(message);
       toast('Undone');
     });
   } else if (action === 'retry-with') {
@@ -1667,13 +963,13 @@ $('#thread').addEventListener('click', (event) => {
     if (isBusy()) return toast('Stop the current reply first.');
     const previous = activeChat().messages.find((m) => m.id === editingId);
     editingId = id;
-    if (previous) refreshMessage(previous);
+    if (previous) updateReplyText(previous);
     pinnedToBottom = false;
-    refreshMessage(message);
+    updateReplyText(message);
     $('.edit-input').focus();
   } else if (action === 'cancel-edit') {
     editingId = null;
-    refreshMessage(message);
+    updateReplyText(message);
   } else if (action === 'save-edit') {
     saveEdit(id);
   }
@@ -1687,7 +983,7 @@ $('#thread').addEventListener('keydown', (event) => {
   } else if (event.key === 'Escape') {
     event.stopPropagation();
     editingId = null;
-    refreshMessage(activeChat().messages.find((m) => m.id === id));
+    updateReplyText(activeChat().messages.find((m) => m.id === id));
   }
 });
 
@@ -1748,54 +1044,6 @@ $('#input').addEventListener('keydown', (event) => {
 });
 $('#sendBtn').addEventListener('click', () => (isBusy() ? stopStream() : send()));
 
-$('#attachBtn').addEventListener('click', () => $('#fileInput').click());
-$('#folderBtn').addEventListener('click', () => $('#folderInput').click());
-$('#folderChip button').addEventListener('click', () => setFolder(undefined));
-$('#folderInput').addEventListener('change', async (event) => {
-  await addFolder([...event.target.files]);
-  event.target.value = '';
-});
-$('#fileInput').addEventListener('change', (event) => {
-  addFiles([...event.target.files]);
-  event.target.value = '';
-});
-$('#attachments').addEventListener('click', (event) => {
-  const button = event.target.closest('button');
-  if (!button) return;
-  const { id } = button.closest('figure').dataset;
-  attachments = attachments.filter((a) => a.id !== id);
-  renderAttachments();
-});
-document.addEventListener('paste', (event) => {
-  if (document.querySelector('.overlay.open')) return;
-  const files = [...(event.clipboardData?.files || [])];
-  if (!files.length) return; // plain text pastes normally
-  event.preventDefault();
-  addFiles(files);
-});
-let dragDepth = 0;
-const showDrop = (on) => $('#dropOverlay').classList.toggle('open', on);
-const hasFiles = (event) => event.dataTransfer?.types.includes('Files');
-document.addEventListener('dragenter', (event) => {
-  if (!hasFiles(event)) return;
-  dragDepth += 1;
-  showDrop(true);
-});
-document.addEventListener('dragleave', (event) => {
-  if (!hasFiles(event)) return;
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (!dragDepth) showDrop(false);
-});
-// Dropped files must never navigate the window away from the app.
-document.addEventListener('dragover', (event) => event.preventDefault());
-document.addEventListener('drop', (event) => {
-  event.preventDefault();
-  dragDepth = 0;
-  showDrop(false);
-  closeOverlays();
-  addFiles([...(event.dataTransfer?.files || [])]);
-});
-
 $('#personas').addEventListener('click', (event) => {
   const button = event.target.closest('[data-persona]');
   if (!button) return;
@@ -1808,48 +1056,11 @@ $('#customPrompt').addEventListener('input', (event) => {
   persistPrefs();
 });
 
-$('#paletteInput').addEventListener('input', () => {
-  paletteIndex = 0;
-  renderPalette();
-});
-$('#paletteInput').addEventListener('keydown', (event) => {
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (step && paletteItems.length) {
-    event.preventDefault();
-    paletteIndex = (paletteIndex + step + paletteItems.length) % paletteItems.length;
-    renderPalette();
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    runPaletteItem(paletteIndex);
-  }
-});
-$('#paletteList').addEventListener('click', (event) => {
-  const item = event.target.closest('[data-index]');
-  if (item) runPaletteItem(Number(item.dataset.index));
-});
-
 for (const id of ['#paletteOverlay', '#catalogOverlay', '#settingsOverlay']) {
   $(id).addEventListener('pointerdown', (event) => {
     if (event.target === event.currentTarget) closeOverlays();
   });
 }
-$('#settingsForm').addEventListener('submit', saveSettings);
-// A saved key shows as dots; typing replaces it rather than adding to it.
-$('#settingsForm').addEventListener('focusin', (event) => { if (/Key$/.test(event.target.name)) event.target.select(); });
-$('#settingsForm').addEventListener('click', (event) => {
-  const chip = event.target.closest('[data-chip]');
-  if (chip) toggleChip(chip);
-  const check = event.target.closest('.key-check button');
-  if (check) checkKey(check.parentElement);
-});
-$('#settingsClose').addEventListener('click', closeOverlays);
-$('#settingsCancel').addEventListener('click', closeOverlays);
-$('#signOutBtn').addEventListener('click', () => {
-  window.puter.auth.signOut();
-  $('#signOutBtn').hidden = true;
-  toast('Signed out of Puter');
-});
-
 document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === 'e') {
@@ -1882,7 +1093,7 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-window.addEventListener('beforeunload', persist);
+window.addEventListener('beforeunload', saveChats);
 window.addEventListener('resize', renderPersona);
 window.addEventListener('online', updateStatus);
 window.addEventListener('offline', updateStatus);
@@ -1890,40 +1101,28 @@ window.addEventListener('offline', updateStatus);
 $('#arenaBtn').addEventListener('click', () => setArena(!prefs.arena));
 $('#canvasBtn').addEventListener('click', () => setCanvasOpen(!isCanvasOpen()));
 $('#drawerBtn').addEventListener('click', () => setDrawer(!isOpen('#drawer')));
-$('#drawerClose').addEventListener('click', () => setDrawer(false));
-$('#swatches').addEventListener('click', (event) => {
-  const swatch = event.target.closest('[data-accent]');
-  if (swatch) updateAppearance('accent', swatch.dataset.accent);
-});
-$('#backgrounds').addEventListener('click', (event) => {
-  const swatch = event.target.closest('[data-background]');
-  if (swatch) updateAppearance('background', swatch.dataset.background);
-});
-$('#accentPick').addEventListener('input', (event) => updateAppearance('accent', event.target.value.toUpperCase()));
-// A code takes effect once it is complete; the "#" may be left off.
-$('#accentHex').addEventListener('input', (event) => {
-  const hex = `#${event.target.value.trim().replace(/^#/, '')}`;
-  if (HEX.test(hex)) updateAppearance('accent', hex.toUpperCase());
-});
-for (const name of Object.keys(RANGES)) {
-  $(`#${name}`).addEventListener('input', (event) => updateAppearance(name, Number(event.target.value)));
-}
-for (const name of ['reduceMotion', 'useTemperature']) {
-  $(`#${name}`).addEventListener('change', (event) => updateAppearance(name, event.target.checked));
-}
 $('#personaSelect').addEventListener('change', (event) => setPersona(event.target.value));
-$('#keyTabs').addEventListener('click', (event) => {
-  const tab = event.target.closest('[data-tab]');
-  if (tab) showKeyTab(tab.dataset.tab);
-});
-
 /* ---------- start ---------- */
 
 $('#customPrompt').value = prefs.customPrompt;
 $('#personaSelect').innerHTML = [...document.querySelectorAll('#personas button')].map((b) => `<option value="${b.dataset.persona}">${b.textContent}</option>`).join('');
-$('#drawer').inert = true;
 applyAppearance(prefs);
 initSpotlight();
+initReplies({
+  prefs, streams, persist: saveChats, persistSoon: saveChatsSoon,
+  settings: () => settings,
+  isActive: (chat) => chat.id === activeId,
+  changed: () => { updateSendButton(); updateStatus(); },
+  showText: updateReplyText,
+  rebuild: rebuildMessage,
+  showFile: (file) => showFile(file, 'canvas'),
+  finished: runInApp
+});
+initAttachments({ activeChat, persist: saveChats, changed: updateSendButton, closeOverlays, models: () => (prefs.arena ? [currentModel(), modelB()] : [currentModel()]) });
+initKeySettings({ prefs, settings: () => settings, useSettings: (next) => { settings = next; }, setModel, modelsChanged: renderModelPill, closeOverlays });
+initCatalogWindow({ prefs, persistPrefs, settings: () => settings, setModel, modelsChanged: renderModelPill, closeOverlays });
+initPalette({ commands, closeOverlays });
+initDrawer({ prefs, persistPrefs });
 initCanvas(prefs, persistPrefs, copy, toast, askToFix);
 // A tool wants to write a code file: it is shown here first.
 window.omni?.onPropose?.((file) => openCanvas(file.content, file.path.split('.').pop().toLowerCase(), false, {
@@ -1942,7 +1141,7 @@ const closeChoice = (choice) => {
   window.omni.answerClose(choice);
 };
 window.omni?.onClosing?.(() => {
-  persist();
+  saveChats();
   $('#closeRemember').checked = false;
   $('#closeOverlay').classList.add('open');
   $('#closeTray').focus();
@@ -1966,7 +1165,7 @@ initProjects({
   openedProject: () => setMode('code'),
   prefs,
   persistPrefs,
-  persist,
+  saveChats,
   toast,
   closeOverlays,
   renderSidebar,

@@ -1,7 +1,7 @@
 // Toolbox (prompts, backup, ranking, app options), the "/" prompt menu,
 // and the update check.
 import * as store from './store.js';
-import { escapeHtml } from './markdown.js';
+import { escapeHtml } from './dom.js';
 import { selectSegment } from './appearance.js';
 import { passed, dayKey } from './schedule.js';
 

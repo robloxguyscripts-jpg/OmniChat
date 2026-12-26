@@ -1,7 +1,7 @@
 // Project folders: chats grouped together, each group with its own
 // instructions and files that go with every message in it.
 import * as store from './store.js';
-import { escapeHtml } from './markdown.js';
+import { escapeHtml } from './dom.js';
 import { readDocument, DOCUMENT_EXTENSIONS } from './documents.js';
 import { TEXT_EXTENSIONS, MAX_TEXT_CHARS, extensionOf, withFiles } from './files.js';
 

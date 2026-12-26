@@ -7,6 +7,18 @@ export const MAX_TEXT_CHARS = 200000;
 const VISION = /claude|gemini|gemma-?[34]|gpt-(4o|4\.1|4-turbo|[5-9](?!\d))|o[34](-|$)|vision|-vl\b|llava|pixtral|llama-?4|openrouter\/auto/i;
 export const supportsImages = (model) => !/gpt-oss/i.test(model) && VISION.test(model);
 
+// What Puter's list says about a model wins over its name.
+export const canSee = (entry) => entry.images ?? supportsImages(entry.model);
+
+// Files with code in them, and those the app itself can show or run. The first
+// is the same list as in agent.js, which a test compares.
+export const CODE_FILE = /\.(py|jsx?|tsx?|html?|css|svg|md|c|cpp|cc|h|hpp|java|cs|go|rs|rb|php|swift|kt|sh|ps1|sql|json|ya?ml|toml|xml|vue|svelte|lua|r|dart)$/i;
+export const RUNNABLE_FILE = /\.(py|c|cc|cpp|java|html?|svg)$/i;
+
+// What the Canvas does with a language: run it, or how it previews it.
+const CANVAS_KINDS = { python: 'run', py: 'run', c: 'run', cpp: 'run', 'c++': 'run', java: 'run', html: 'html', svg: 'html', css: 'css', javascript: 'js', js: 'js', markdown: 'md', md: 'md' };
+export const canvasKind = (language) => CANVAS_KINDS[language] || null;
+
 export const extensionOf = (name) => name.slice(name.lastIndexOf('.') + 1).toLowerCase();
 
 export function withFiles(content, files) {

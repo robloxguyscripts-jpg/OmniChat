@@ -1,9 +1,9 @@
 // Split-screen Live Canvas: sandboxed preview plus a live code editor.
+import { $ } from './dom.js';
+import { canvasKind } from './files.js';
 import { renderMarkdown } from './markdown.js';
 import { selectSegment, slidePill } from './appearance.js';
 
-const $ = (selector) => document.querySelector(selector);
-const KINDS = { python: 'run', py: 'run', c: 'run', cpp: 'run', 'c++': 'run', java: 'run', html: 'html', svg: 'html', css: 'css', javascript: 'js', js: 'js', markdown: 'md', md: 'md' };
 
 // Languages with nothing to preview: their code is shown as it is.
 const PLAIN = /^(ts|tsx|jsx|cs|go|rs|rb|php|swift|kt|sh|ps1|sql|json|ya?ml|toml|vue|svelte|lua|r|dart|h|hpp)$/;
@@ -46,8 +46,6 @@ export function closeAsk() {
   $('#canvasCode').readOnly = false;
 }
 let timer = 0;
-
-export const canvasKind = (language) => KINDS[language] || null;
 
 function toDocument(code) {
   if (kind === 'css') {

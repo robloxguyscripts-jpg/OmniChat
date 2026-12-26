@@ -1,5 +1,5 @@
 // Every model on ollama.com, searchable, with a Download button for each size.
-import { escapeHtml } from './markdown.js';
+import { escapeHtml } from './dom.js';
 import { loadOllama, ollamaBase } from './providers.js';
 
 const $ = (selector) => document.querySelector(selector);

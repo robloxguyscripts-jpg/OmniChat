@@ -102,7 +102,7 @@ async function inPage() {
   {
     // Claude and OpenAI, each in its own format.
   {
-    const { likelyTools, parseLoose } = await import('/src/tools.js');
+    const {likelyTools,parseLoose}=await import('/src/tools.js');
     const kept = window.fetch;
     const own = { ...settings, anthropicKey: 'a', openaiKey: 'o' };
     let sent;
@@ -243,18 +243,18 @@ async function inPage() {
   resident = [{ name: 'm' }];
   results.push(['a loaded model is left alone', (await warmOllama('', 'm', () => { told += 1; })) === false && told === 1 || told]);
 
-  const { parseCall } = await import('/src/tools.js');
+  const {parseCall}=await import('/src/tools.js');
   const offered = ['web_search', 'calc__add', 'a__list', 'b__list'];
   const short = parseCall('<tool_call>{"name":"add","arguments":{"a":1}}</tool_call>', offered);
   results.push(['an MCP tool called by its short name is found', (short.name === 'calc__add' && parseCall('{"name":"add","arguments":{}}', offered)?.name === 'calc__add') || short]);
   results.push(['a short name two servers share is not guessed', parseCall('<tool_call>{"name":"list","arguments":{}}</tool_call>', offered).name === 'list']);
 
-  const { handedBack } = await import('/src/tools.js');
+  const {handedBack}=await import('/src/local-model.js');
   const back = ['You can use web_search to find that.', 'I cannot browse the internet.', 'Try the calc__add tool.', 'Let me use list_files.'];
   results.push(['a tool handed to the user is noticed', back.every((t) => handedBack(t, offered.concat('list_files'))) || back.map((t) => handedBack(t, offered))]);
   results.push(['ordinary answers are not', !['Open the file and save it.', 'web_search returned three results.', 'I can help with that.'].some((t) => handedBack(t, offered))]);
 
-  const { toolPrompt } = await import('/src/tools.js');
+  const {toolPrompt}=await import('/src/tools.js');
   results.push(['models are told to use the command line first', toolPrompt([{ name: 'run_command', args: {}, description: '' }]).includes('Be quick') && !toolPrompt([{ name: 'web_search', args: {}, description: '' }]).includes('Be quick')]);
 
   // Every provider says when a reply ran out of room.

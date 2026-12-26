@@ -9,14 +9,24 @@ const FREE_MODELS = [
   ['google/gemma-4-31b-it', 'Fast']
 ];
 
+// native: gets each tool's full description beside the prompt.
+// tight: its free keys take few tokens a minute and few requests a day.
+// patient: may think in silence for a long time before it writes.
 const PROVIDERS = {
-  gemini: { label: 'Gemini' },
-  anthropic: { label: 'Claude', base: 'https://api.anthropic.com/v1' },
-  openai: { label: 'OpenAI', base: 'https://api.openai.com/v1' },
-  openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1' },
-  groq: { label: 'Groq', base: 'https://api.groq.com/openai/v1' },
-  custom: { label: 'Custom' }
+  gemini: { label: 'Gemini', native: true },
+  anthropic: { label: 'Claude', base: 'https://api.anthropic.com/v1', native: true, patient: true },
+  openai: { label: 'OpenAI', base: 'https://api.openai.com/v1', native: true, patient: true },
+  openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', native: true },
+  groq: { label: 'Groq', base: 'https://api.groq.com/openai/v1', native: true, tight: true },
+  custom: { label: 'Custom', slowStart: true }
 };
+// Needing no key: Puter's free models and the ones on this computer.
+const KEYLESS = { puter: {}, ollama: { local: true, slowStart: true } };
+export const traits = (provider) => PROVIDERS[provider] || KEYLESS[provider] || {};
+
+export const KEY_PROVIDERS = Object.keys(PROVIDERS);
+// The setting that has to be filled in before a provider can be used.
+export const keyFor = (provider) => (provider === 'custom' ? 'customBase' : `${provider}Key`);
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const OLLAMA_URL = 'http://localhost:11434';
@@ -70,8 +80,7 @@ export function listModels(settings) {
   }
 
   for (const [provider, info] of Object.entries(PROVIDERS)) {
-    const ready = provider === 'custom' ? settings.customBase.trim() : settings[`${provider}Key`].trim();
-    if (!ready) continue;
+    if (!settings[keyFor(provider)].trim()) continue;
     const names = new Set(settings[`${provider}Models`].split(',').map((name) => name.trim()).filter(Boolean));
     for (const model of names) {
       models.push({ id: `${provider}|${model}`, provider, model, badge: 'BYOK', group: 'My API Keys', source: info.label });
@@ -732,8 +741,9 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
   for (;;) {
     const limits = timeouts();
     // These think in silence for longer before they write.
-    const idle = ['openai', 'anthropic'].includes(entry.provider) ? limits.local : limits.idle;
-    const dog = watchdog(signal, timed ? (whole ? limits.whole : ['custom', 'ollama', 'openai', 'anthropic'].includes(entry.provider) ? limits.local : limits.first) : 0, idle);
+    const { patient, slowStart } = traits(entry.provider);
+    const idle = patient ? limits.local : limits.idle;
+    const dog = watchdog(signal, timed ? (whole ? limits.whole : patient || slowStart ? limits.local : limits.first) : 0, idle);
     const native = [];
     let cut = false;
     const emit = (text) => {

@@ -348,12 +348,12 @@ async function run(win) {
   const stopped = await js(`return $$('.message.assistant').at(-1).innerText`);
   check('a local model repeating its words is stopped cleanly', stopped.split('The sentence is here.').length === 2 && !/abort|Regenerate to|error/i.test(stopped) || stopped);
   await js(`window.fetch=window.realFetch;$('#modelPill').click();await wait(800);[...$$('#modelMenu button')].find((b)=>b.textContent.includes(${JSON.stringify(usual)})).click();await wait(400);$('#newChatBtn').click();`);
-  check('repeated words are cut and an obvious question is searched at once', await js(`const {runaway,searchFirst}=await import('/src/tools.js');
+  check('repeated words are cut and an obvious question is searched at once', await js(`const {runaway,searchFirst}=await import('/src/local-model.js');
     const web=[{name:'web_search'},{name:'web_fetch'}];
     return runaway('Sure. '+'I will help you. '.repeat(30))==='Sure. I will help you. ' && runaway('A normal answer with one sentence after another.')===null && runaway('-'.repeat(600))===null
       && searchFirst('who is the president of France',web)?.name==='web_search' && searchFirst('when was it released',web)===null && searchFirst('what is in my folder today',web)===null`) === true);
 
-  check('tools are described once, and left out of small talk', await js(`const {toolPrompt,needsTools}=await import('/src/tools.js');
+  check('tools are described once, and left out of small talk', await js(`const {needsTools}=await import('/src/local-model.js');const {toolPrompt}=await import('/src/tools.js');
     const t=[{name:'web_search',description:'Looks things up online',args:{query:'words'}}];const brief=toolPrompt(t,false,true);
     return brief.includes('- web_search(query)') && !brief.includes('Looks things up') && toolPrompt(t).includes('Looks things up')
       && !needsTools('hi there') && !needsTools('thanks!') && needsTools('ok') && needsTools('list my files')`) === true);
@@ -545,7 +545,7 @@ async function run(win) {
   check('code that was only mentioned does not run', await js(`return !$('#canvas').classList.contains('open')`));
   approve = false;
 
-  check('a handed-back command or web question is done for a local model', await js(`const {takeOver}=await import('/src/tools.js');const names=['run_command','web_search'];
+  check('a handed-back command or web question is done for a local model', await js(`const {takeOver}=await import('/src/local-model.js');const names=['run_command','web_search'];
     const block='Run this:\\n\`\`\`bash\\n$ mkdir demo\\n\`\`\`';
     return takeOver(block,'create a demo folder',names)?.args.command==='mkdir demo' && takeOver(block,'how do I create a folder?',names)===null
       && takeOver("I can't access real-time information.",'weather in Paris',names)?.name==='web_search' && takeOver('Hello!','open notepad',names)===null`) === true);
@@ -595,23 +595,23 @@ async function run(win) {
   await js(`$('#canvasClose').click();await wait(400);`);
   approve = false;
 
-  check('a local model is offered only what the message needs', await js(`const {pickTools}=await import('/src/tools.js');
+  check('a local model is offered only what the message needs', await js(`const {pickTools}=await import('/src/local-model.js');
     const all=['web_search','web_fetch','run_command','write_file'].map((name)=>({name}));const got=(t)=>pickTools(t,all).map((x)=>x.name).join();
     return ['hi','Hello!','how are you?','tell me a joke','explain recursion'].every((t)=>got(t)==='')
       && got('what is the weather today?')==='web_search,web_fetch' && got('create a folder called demo')==='run_command,write_file'
       && got('yes do it')==='web_search,web_fetch,run_command,write_file'`) === true);
 
-  check('a local model knows its MCP tools without being told', await js(`const {pickTools,toolPrompt}=await import('/src/tools.js');
+  check('a local model knows its MCP tools without being told', await js(`const {pickTools}=await import('/src/local-model.js');const {toolPrompt}=await import('/src/tools.js');
     const t=[{name:'calc__add',args:{},description:'Adds'},{name:'run_command',args:{},description:'Runs'}];const got=(x)=>pickTools(x,t).map((y)=>y.name).join();
     return got('what is 2 plus 3?')==='calc__add' && got('hi')==='' && got('thanks so much!')===''
       && /MCP server "calc"/.test(toolPrompt(t,true)) && /give its output/.test(toolPrompt(t,true)) && !/give its output/.test(toolPrompt(t))`) === true);
 
-  check('a question of fact is searched, not coded', await js(`const {pickTools,takeOver}=await import('/src/tools.js');
+  check('a question of fact is searched, not coded', await js(`const {pickTools,takeOver}=await import('/src/local-model.js');
     const all=[{name:'web_search'},{name:'run_command'}];const got=(x)=>pickTools(x,all).map((y)=>y.name).join();const code='\`\`\`python\\nimport requests\\n\`\`\`';
     return ['whos us president','what is the newest python version','when does the next iphone come out','how much is a ps5','did the election happen'].every((q)=>got(q).startsWith('web_search')) && got('who are you?')==='' && takeOver(code,'whos us president',['web_search']).name==='web_search'
       && !takeOver(code,'write python code to find who is the president',['web_search'])`) === true);
 
-  check('a local model chooses between answer, web, computer and MCP', await js(`const {routeTools}=await import('/src/tools.js');const {chooseRoute}=await import('/src/providers.js');
+  check('a local model chooses between answer, web, computer and MCP', await js(`const {routeTools}=await import('/src/local-model.js');const {chooseRoute}=await import('/src/providers.js');
     const all=['web_search','run_command','calc__add'].map((name)=>({name,description:''}));const got=async(t,r)=>(await routeTools(t,all,async()=>r)).map((x)=>x.name).join();
     const real=window.fetch;let sent;window.fetch=async(u,o)=>{sent=JSON.parse(o.body);return new Response(JSON.stringify({message:{content:'{"route":"mcp"}'}}))};
     const route=await chooseRoute('','m','add 2 and 3',{answer:'a',mcp:'b'});window.fetch=real;
@@ -620,19 +620,19 @@ async function run(win) {
       && await got('tell me about cats','answer')==='' && await got('hi','web')==='' && await got('whos us president','answer')==='web_search'
       && await got('create a folder',null)==='run_command,calc__add'`) === true);
 
-  check('a local reply loses its narration and gets a fact check', await js(`const {tidy,factNote}=await import('/src/tools.js');
+  check('a local reply loses its narration and gets a fact check', await js(`const {tidy,factNote}=await import('/src/local-model.js');
     const said="Let's web_search to find it.\\nIt is 2.61.\\n[Tools used for that earlier request, which is finished. x: feel free to ask!]\\nEnjoy.";
     const a='ARTICLE from https://a.com/x\\nVersion 2.61',b='ARTICLE from https://b.com/y\\nVersion 2.2';
     return tidy(said)==='It is 2.61.\\n\\nEnjoy.' && tidy('Let me explain how it works.')==='Let me explain how it works.'
       && /2\\.61 is on only one page \\(a\\.com\\)/.test(factNote('It is 2.61.',[a+'\\n'+b])) && factNote('It is 2.61.',[a+'\\nARTICLE from https://c.com/z\\n2.61'])===''
       && factNote('hello',[])===''`) === true);
 
-  check('a local model codes only when coding is wanted', await js(`const {wantsCode,dropCode}=await import('/src/tools.js');
+  check('a local model codes only when coding is wanted', await js(`const {wantsCode,dropCode}=await import('/src/local-model.js');
     const t='Version 2.2.\\n\\nHere is a simple Python script to check it:\\n\\n\`\`\`python\\nprint(1)\\n\`\`\`';
     return !wantsCode('latest version of geometry dash') && !wantsCode('plan my day') && wantsCode('write me a C script') && wantsCode('I get an error') && wantsCode('make me a snake game') && wantsCode('yes do it','want a script?')
       && dropCode(t)==='Version 2.2.' && dropCode('\`\`\`\\nfile list\\n\`\`\`').includes('file list')`) === true);
 
-  check('a question about a game item is looked up, not remembered', await js(`const {routeTools}=await import('/src/tools.js');
+  check('a question about a game item is looked up, not remembered', await js(`const {routeTools}=await import('/src/local-model.js');
     const all=[{name:'web_search',description:''}];const got=async(t)=>(await routeTools(t,all,async()=>'answer')).length;
     return await got('what was the pirate token in fortnite')===1 && await got('what was the pirate token')===1 && await got('tell me about the new minecraft update')===1
       && await got('what is recursion')===0 && await got('plan my day')===0`) === true);

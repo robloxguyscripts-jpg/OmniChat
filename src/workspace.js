@@ -1,7 +1,8 @@
 // The workspace panel: the files on the left, the open ones as tabs, and buttons
 // to open them in an editor that is installed.
-import { escapeHtml } from './markdown.js';
-import { openCanvas, runInWindow, canvasKind } from './canvas.js';
+import { escapeHtml } from './dom.js';
+import { openCanvas, runInWindow } from './canvas.js';
+import { canvasKind } from './files.js';
 
 const $ = (selector) => document.querySelector(selector);
 const open = new Map(); // name -> { text, saved, changed }
