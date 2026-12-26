@@ -71,8 +71,32 @@ app.whenReady().then(async () => {
     const state = await here.state();
     here.stop();
     check('this computer can be asked', typeof state.running === 'boolean' && state.supported === (process.platform !== 'linux') || state);
-    // On the build machine the real Spotify for macOS is installed first.
-    if (process.env.SPOTIFY_APP && process.platform === 'darwin') {
+    // On the build machines the real Spotify is installed first. It is closed
+    // again here, so this never runs on anyone's own computer.
+    const installed = process.env.CI && process.env.SPOTIFY_APP;
+    if (installed && process.platform === 'win32') {
+      const { spawn, spawnSync } = require('node:child_process');
+      const real = createSpotify();
+      const becomes = async (running) => {
+        let answer = {};
+        for (let i = 0; i < 20 && answer.running !== running; i += 1) {
+          await new Promise((r) => setTimeout(r, 1500));
+          answer = await real.state();
+        }
+        return answer;
+      };
+      spawn(process.env.SPOTIFY_APP, [], { detached: true, stdio: 'ignore' }).unref();
+      const open = await becomes(true);
+      check('the open Spotify app is noticed on Windows', open.running === true && open.supported === true || open);
+      // Nobody is signed in, so there is no song: controls must still answer.
+      const pressed = await real.control('toggle');
+      check('a control with no song answers on Windows', pressed.running === true && !pressed.title || pressed);
+      spawnSync('taskkill', ['/im', 'Spotify.exe', '/t', '/f']);
+      const closed = await becomes(false);
+      check('and so is closing it on Windows', closed.running === false || closed);
+      real.stop();
+    }
+    if (installed && process.platform === 'darwin') {
       const { execFileSync, spawnSync } = require('node:child_process');
       const wrong = MAC_SCRIPTS.map((text) => spawnSync('/usr/bin/osacompile', ['-o', '/tmp/spotify-check.scpt', '-e', text], { encoding: 'utf8', timeout: 60000 })).filter((r) => r.status !== 0).map((r) => r.stderr);
       check('Spotify for macOS understands every command', wrong.length === 0 || wrong);

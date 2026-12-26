@@ -44,6 +44,20 @@ jobs:
         run: |
           if ! brew install --cask spotify; then echo "::warning::Spotify could not be installed, so it was not tested"; exit 0; fi
           SPOTIFY_APP=1 npx electron test/spotify.js
+      # The installer refuses to run as administrator, so it is only unpacked.
+      - name: Test with the real Spotify (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\SpotifySetup.exe"
+          $folder = "$env:RUNNER_TEMP\spotify"
+          Invoke-WebRequest https://download.scdn.co/SpotifySetup.exe -OutFile $setup
+          Start-Process $setup -ArgumentList '/extract', "`"$folder`"" -Wait
+          if (-not (Test-Path "$folder\Spotify.exe")) { Write-Host '::warning::Spotify could not be unpacked, so it was not tested'; exit 0 }
+          $env:SPOTIFY_APP = "$folder\Spotify.exe"
+          npx electron test/spotify.js
+          exit $LASTEXITCODE
       - name: Test packaged files (Linux)
         if: runner.os == 'Linux'
         run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js && xvfb-run -a npx electron --no-sandbox test/spotify.js && xvfb-run -a npx electron --no-sandbox test/keys.js && xvfb-run -a npx electron --no-sandbox test/update-choice.js && xvfb-run -a npx electron --no-sandbox test/agent.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/webguard.js
