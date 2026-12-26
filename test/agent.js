@@ -36,6 +36,9 @@ app.whenReady().then(async () => {
       openExternal: async () => {}, openPath: async () => ''
     });
     const call = (name, args) => agent.call(name, args);
+    // The page and the main process cannot share a module, so the two lists are compared.
+    const codeList = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').match(/CODE(_FILE)? = (\/.*\/i);/)?.[2];
+    check('code files are the same list in the page and the tools', !!codeList('agent.js') && codeList('agent.js') === codeList('src/files.js'));
     check('tools are on by default, asking first', agent.info().mode === 'review' && (await agent.list()).length === 7);
 
     // The simple test: write a text file and read it back.

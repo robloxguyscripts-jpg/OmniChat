@@ -783,6 +783,16 @@ handleWindowControl('agent:workspace', async (win) => {
   return picked.canceled ? getAgent().info() : getAgent().set({ workspace: picked.filePaths[0] });
 });
 
+// The page asks here, so versions are compared in one place only.
+handleWindowControl('update:check', async () => {
+  try {
+    const found = await updater.findUpdate(app.getVersion(), (url, options) => net.fetch(url, options));
+    return { version: found?.version || null };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
 let updating = false;
 async function installUpdate(win) {
   if (updating) return { status: 'busy' };

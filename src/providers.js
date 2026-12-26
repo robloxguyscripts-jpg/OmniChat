@@ -253,14 +253,27 @@ async function readJSON(response, onData) {
   onData(parsed);
 }
 
+// Calls onLine for each line of a streamed answer, as it arrives.
+export async function readLines(response, onLine, alive) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    alive?.();
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = done ? '' : lines.pop();
+    lines.forEach(onLine);
+    if (done) return;
+  }
+}
+
 async function readSSE(response, onData, alive) {
   await check(response);
   // Some servers and proxies answer a stream request with one plain JSON body.
   if (response.headers.get('content-type')?.includes('application/json')) return readJSON(response, onData);
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
   const handle = (line) => {
     if (!line.startsWith('data:')) return;
     const data = line.slice(5).trim();
@@ -275,15 +288,7 @@ async function readSSE(response, onData, alive) {
     onData(parsed);
   };
 
-  for (;;) {
-    const { value, done } = await reader.read();
-    alive();
-    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = done ? '' : lines.pop();
-    lines.forEach(handle);
-    if (done) return;
-  }
+  await readLines(response, handle, alive);
 }
 
 // A reply with no text should say why instead of looking blank.
@@ -323,18 +328,7 @@ async function streamOllama({ base, model, messages, signal, alive, whole, onTex
     if (call) { got = true; onCall(call.name, call.arguments); }
     reason = data.done_reason || reason;
   };
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    alive();
-    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = done ? '' : lines.pop();
-    lines.forEach(handle);
-    if (done) break;
-  }
+  await readLines(response, handle, alive);
   if (LENGTH.test(reason)) onCut();
   if (!got) emptyReply('The model', reason);
 }

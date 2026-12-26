@@ -815,4 +815,6 @@ require(path.join(root, 'spotify.js')).createSpotify = () => ({
   cover: async () => { music.covers = (music.covers || 0) + 1; return music.cover || ''; },
   stop() {}
 });
+// GitHub always has a newer release here.
+require(path.join(root, 'updater.js')).findUpdate = async () => ({ version: 'v99.0.0' });
 require(path.join(root, 'main.js'));

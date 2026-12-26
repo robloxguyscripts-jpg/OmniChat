@@ -6,7 +6,6 @@ import { selectSegment } from './appearance.js';
 import { passed, dayKey } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
-const RELEASES = 'https://api.github.com/repos/robloxguyscripts-jpg/OmniChat/releases/latest';
 
 let app; // hooks supplied by app.js
 
@@ -210,28 +209,18 @@ export async function applyNative() {
 
 /* ---------- updates ---------- */
 
-export function isNewer(remote, local) {
-  const parts = (v) => String(v).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const [a, b] = [parts(remote), parts(local)];
-  for (let i = 0; i < 3; i += 1) {
-    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
-  }
-  return false;
-}
-
 async function checkForUpdate(manual) {
   try {
-    const response = await fetch(RELEASES, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const release = await response.json();
-    if (!app.version || !isNewer(release.tag_name, app.version)) {
+    const found = await window.omni?.checkUpdate();
+    if (found?.error) throw new Error(found.error);
+    if (!found?.version) {
       $('#updateBanner').classList.remove('show');
       $('#updateBtn').classList.remove('active');
       if (manual) app.toast('You have the latest version.');
       return;
     }
     const banner = $('#updateBanner');
-    banner.querySelector('span').textContent = `OmniChat ${release.tag_name} is available`;
+    banner.querySelector('span').textContent = `OmniChat ${found.version} is available`;
     $('#updateBtn').classList.add('active');
     banner.classList.add('show');
     if (manual) app.closeOverlays();

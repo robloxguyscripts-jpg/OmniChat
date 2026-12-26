@@ -1,6 +1,6 @@
 // Every model on ollama.com, searchable, with a Download button for each size.
 import { escapeHtml } from './dom.js';
-import { loadOllama, ollamaBase } from './providers.js';
+import { loadOllama, ollamaBase, readLines } from './providers.js';
 
 const $ = (selector) => document.querySelector(selector);
 const downloads = new Map(); // model name -> { controller, percent }
@@ -79,30 +79,21 @@ async function download(name) {
   try {
     const response = await fetch(`${address()}/api/pull`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: name, stream: true }), signal: state.controller.signal });
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `HTTP ${response.status}`);
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let success = false;
-    for (;;) {
-      const { value, done } = await reader.read();
-      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = done ? '' : lines.pop();
-      for (const line of lines.filter(Boolean)) {
-        const step = JSON.parse(line);
-        if (step.error) throw new Error(step.error);
-        if (step.status === 'success') success = true;
-        // The model itself is by far the largest part; small files are not shown.
-        if (step.total > 1e6) {
-          const percent = Math.floor(((step.completed || 0) / step.total) * 100);
-          if (percent !== state.percent) {
-            state.percent = percent;
-            render();
-          }
+    await readLines(response, (line) => {
+      if (!line.trim()) return;
+      const step = JSON.parse(line);
+      if (step.error) throw new Error(step.error);
+      if (step.status === 'success') success = true;
+      // The model itself is by far the largest part; small files are not shown.
+      if (step.total > 1e6) {
+        const percent = Math.floor(((step.completed || 0) / step.total) * 100);
+        if (percent !== state.percent) {
+          state.percent = percent;
+          render();
         }
       }
-      if (done) break;
-    }
+    });
     if (!success) throw new Error('The download stopped early. Press it again to carry on.');
     app.toast(`${name} is ready`);
   } catch (error) {

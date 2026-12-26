@@ -30,6 +30,10 @@
       "updater.js",
       "shortcuts.js",
       "agent.js",
+
+      "processes.js",
+
+      "websearch.js",
       "vault.js",
       "keys.js",
       "json-file.js",

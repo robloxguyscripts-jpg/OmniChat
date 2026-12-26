@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('omni', {
   onClosing: (callback) => { ipcRenderer.on('app:closing', () => callback()); },
   answerClose: (choice) => ipcRenderer.invoke('app:close-answer', choice),
   onAsk: (callback) => { ipcRenderer.on('ask:selection', (_event, data) => callback(data)); },
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (callback) => { ipcRenderer.on('update:progress', (_event, percent) => callback(Number(percent))); },
   onMaximizeChange: (callback) => {
