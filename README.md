@@ -10,9 +10,9 @@ You can also use Puter.js paid credits for more usage.
 
 ## Demo
 
-[![OmniChat feature showcase](docs/showcase.gif)](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@d0ecd7b/docs/omnichat-showcase.mp4)
+[![OmniChat feature showcase](docs/showcase.gif)](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@a5b8e53/docs/omnichat-showcase.mp4)
 
-*30-second animated showcase (screens are illustrative). No sound: click for the [full-quality video](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@d0ecd7b/docs/omnichat-showcase.mp4).*
+*30-second animated showcase (the real app, with sample replies). No sound: click for the [full-quality video](https://cdn.jsdelivr.net/gh/robloxguyscripts-jpg/OmniChat@a5b8e53/docs/omnichat-showcase.mp4).*
 
 ![OmniChat with the model menu open](docs/screenshot.png)
 
