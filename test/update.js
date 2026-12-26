@@ -56,11 +56,15 @@ async function target(port, match) {
 }
 
 const appPage = (t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:47615');
-const down = () => fetch(`http://127.0.0.1:${PAGE}/json`, { signal: AbortSignal.timeout(2000) }).then(() => false, () => true);
+// The old window is gone when its port is silent, or answers with another one:
+// a new build can be up again before the silence is noticed.
+const gone = (window) => fetch(`http://127.0.0.1:${PAGE}/json`, { signal: AbortSignal.timeout(2000) })
+  .then((r) => r.json()).then((list) => !list.some((t) => t.id === window), () => true);
 
 async function main() {
   spawn(executable, [`--remote-debugging-port=${PAGE}`, `--inspect=${NODE}`, `--user-data-dir=${profile}`], { detached: true, stdio: 'ignore' }).unref();
-  const page = await connect((await target(PAGE, appPage)).webSocketDebuggerUrl);
+  const window = await target(PAGE, appPage);
+  const page = await connect(window.webSocketDebuggerUrl);
   const node = await connect((await target(NODE, () => true)).webSocketDebuggerUrl);
   await wait(5000);
 
@@ -97,8 +101,8 @@ async function main() {
   await page(`document.querySelector('#updateBtn').click()`);
   console.log('clicked Update');
 
-  for (let i = 0; i < 240 && !(await down()); i += 1) await wait(500);
-  if (!(await down())) throw new Error(`the old app never quit: ${await page('document.body.innerText.slice(-400)')}`);
+  for (let i = 0; i < 240 && !(await gone(window.id)); i += 1) await wait(500);
+  if (!(await gone(window.id))) throw new Error(`the old app never quit: ${await page('document.body.innerText.slice(-400)')}`);
   console.log('PASS old app quit');
 
   if (kind === 'exe') {

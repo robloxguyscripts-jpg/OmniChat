@@ -100,7 +100,7 @@ app.whenReady().then(async () => {
       const { execFileSync, spawnSync } = require('node:child_process');
       const wrong = MAC_SCRIPTS.map((text) => spawnSync('/usr/bin/osacompile', ['-o', '/tmp/spotify-check.scpt', '-e', text], { encoding: 'utf8', timeout: 60000 })).filter((r) => r.status !== 0).map((r) => r.stderr);
       check('Spotify for macOS understands every command', wrong.length === 0 || wrong);
-      execFileSync('/usr/bin/open', ['-g', '-a', 'Spotify']);
+      execFileSync('/usr/bin/open', ['-g', '/Applications/Spotify.app']);
       const real = createSpotify();
       let open = { running: false };
       for (let i = 0; i < 20 && !open.running; i += 1) {
