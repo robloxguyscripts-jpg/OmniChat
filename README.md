@@ -220,43 +220,66 @@ OmniChat/
   main.js            window, loopback server, popups, permissions
   preload.js         window controls over IPC
   keys.js            holds API keys outside the page
+  json-file.js       loads and saves the main process's files
+  keyring.js         finds or installs a Linux keyring
   spotify.js         reads and controls the Spotify app
   workspace.js       files for the workspace panel
   window-size.js     fits the window and text to the screen
   updater.js         self-update for all platforms
   shortcuts.js       desktop and menu shortcuts
   agent.js           model tools, permissions and MCP
+  websearch.js       searches and reads the web
+  processes.js       runs commands and stops them
   vault.js           API key encryption
   runner.js          runs Python, C, C++ and Java
   webguard.js        keeps the web tools off the local network
   selection.js       reads highlighted text for the ask hotkey
   library.js         reads the model list on ollama.com
   local-models.js    sets up and runs Ollama for local models
+  approve-preload.js the approval window's link to the app
   approve.html       the Allow or Deny window
   index.html         markup and Content Security Policy
-  src/
-    app.js           UI state, chats, streaming, events
-    providers.js     Puter, Gemini and OpenAI-compatible streaming
-    catalog.js       searchable Puter model list
-    canvas.js        Live Canvas
-    preview.html     sandboxed preview frame
-    files.js         attachment rules
-    markdown.js      rendering and sanitizing
-    appearance.js    theming and motion
-    store.js         localStorage persistence
-    tools.js         tool loop and web searches for models
-    workspace.js     the workspace panel
-    whats-new.js     what changed, shown after an update
-    extras.js        toolbox, prompts, backup, updates
-    documents.js     PDF, Word and folder reading
-    voice.js         recording and transcription
-    projects.js      project folders
-    schedule.js      when scheduled prompts are due
-    ollama-library.js  browse and download Ollama models
-    styles.css
   test/              app and launch tests run by GitHub Actions
   assets/icon.png
   docs/              website, screenshot and showcase
+  src/
+    app.js           chats, the thread and the sidebar
+    reply.js         writes a reply, running the tools it asks for
+    providers.js     streaming from every model provider
+    tools.js         how models call tools
+    local-model.js   extra rules that keep small models on track
+    message-view.js  the markup of one message
+    attachments.js   files, images and folders added to a message
+    key-settings.js  the API key window
+    catalog-window.js the window for adding models
+    catalog.js       the Puter model list
+    palette.js       the command palette
+    drawer.js        the Customize panel
+    canvas.js        Live Canvas
+    markdown.js      rendering and sanitizing
+    dom.js           small page helpers
+    files.js         file type rules
+    documents.js     PDF, Word and folder reading
+    appearance.js    theming and motion
+    store.js         localStorage persistence
+    workspace.js     the workspace panel
+    whats-new.js     what changed, shown after an update
+    extras.js        the toolbox
+    slash-menu.js    saved prompts after typing /
+    backup.js        export and restore
+    updates.js       the update check and button
+    voice.js         recording and transcription
+    projects.js      project folders
+    schedule.js      when scheduled prompts are due
+    ollama-library.js browse and download Ollama models
+    spotify.js       the sidebar player
+    beat.js          follows the music's beat
+    puter-bridge.js  talks to Puter in its own frame
+    puter.html       that frame
+    puter-frame.js   the code inside it
+    styles.css       all styles
+    approve.js       the approval window
+    preview.html     the Canvas preview page
 ```
 
 ## Privacy and limitations

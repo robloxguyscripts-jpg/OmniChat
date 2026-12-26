@@ -34,10 +34,10 @@ jobs:
       - name: Test packaged files (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/providers.js && npx electron test/shortcuts.js && npx electron test/spotify.js && npx electron test/agent.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/vault.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/webguard.js
+        run: ROOT=dist/win-unpacked/resources/app.asar npx electron test/e2e.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/providers.js && npx electron test/shortcuts.js && npx electron test/spotify.js && npx electron test/keys.js && npx electron test/agent.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/vault.js && ROOT=dist/win-unpacked/resources/app.asar npx electron test/webguard.js
       - name: Test packaged files (macOS)
         if: runner.os == 'macOS'
-        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/providers.js && npx electron test/shortcuts.js && npx electron test/spotify.js && npx electron test/agent.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/vault.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/webguard.js
+        run: ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/e2e.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/providers.js && npx electron test/shortcuts.js && npx electron test/spotify.js && npx electron test/keys.js && npx electron test/agent.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/vault.js && ROOT="$(ls -d dist/mac*/OmniChat.app)/Contents/Resources/app.asar" npx electron test/webguard.js
       # The commands are checked against the real app, which is not on the machine.
       - name: Test with the real Spotify (macOS)
         if: runner.os == 'macOS'
@@ -46,7 +46,7 @@ jobs:
           SPOTIFY_APP=1 npx electron test/spotify.js
       - name: Test packaged files (Linux)
         if: runner.os == 'Linux'
-        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js && xvfb-run -a npx electron --no-sandbox test/spotify.js && xvfb-run -a npx electron --no-sandbox test/agent.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/webguard.js
+        run: ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/e2e.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/providers.js && xvfb-run -a npx electron --no-sandbox test/shortcuts.js && xvfb-run -a npx electron --no-sandbox test/spotify.js && xvfb-run -a npx electron --no-sandbox test/keys.js && xvfb-run -a npx electron --no-sandbox test/agent.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/vault.js && ROOT=dist/linux-unpacked/resources/app.asar xvfb-run -a npx electron --no-sandbox test/webguard.js
 
       - name: Test downloading and running each language
         shell: bash

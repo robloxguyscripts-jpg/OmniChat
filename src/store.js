@@ -1,3 +1,14 @@
+// The shapes the page passes around and saves.
+/**
+ * @typedef {{ name: string, text: string }} TextFile
+ * @typedef {{ name: string, args: object, ok: boolean, output?: string, undo?: string }} ToolStep
+ * @typedef {{ id: string, role: 'user'|'assistant', content: string, images?: string[], files?: TextFile[],
+ *   model?: string, error?: string, stopped?: boolean, tools?: ToolStep[], arena?: string, lane?: 0|1, cost?: number }} Message
+ * @typedef {{ id: string, title: string, createdAt: number, updatedAt: number, messages: Message[],
+ *   pinned?: boolean, folder?: { name: string, files: TextFile[] }, project?: string }} Chat
+ * @typedef {{ id: string, provider: string, model: string, label: string, images?: boolean, badge?: string }} ModelEntry
+ */
+
 const KEYS = {
   chats: 'omnichat.chats',
   settings: 'omnichat.settings',

@@ -706,6 +706,12 @@ export async function chooseRoute(address, model, message, choices, signal) {
   }
 }
 
+/**
+ * Streams one reply, shortening the request and trying again where a limit asks for it.
+ * @param {{ entry: import('./store.js').ModelEntry, settings: object, messages: object[], signal: AbortSignal,
+ *   onText: (text: string) => void, temperature?: number, tools?: object[],
+ *   onWait?: (seconds: number) => void, onFit?: () => void }} request
+ */
 export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools, onWait, onFit }) {
   let received = false;
   let fitted = 0; // times the request was made smaller

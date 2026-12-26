@@ -373,6 +373,11 @@ async function run(win) {
   keysBroken = false;
   check('a key that cannot be stored safely is not saved, and it says so', lost.failed === 'keys' && lost.used === '' && !lost.leaked || lost);
   check('damaged stored options fall back, and the old tray option carries over', await js(`const s=await import('/src/store.js');const was=localStorage.getItem('omnichat.prefs');localStorage.setItem('omnichat.prefs',JSON.stringify({prompts:'x',fontSize:16,votes:null,keepInTray:true}));const p=s.loadPrefs();localStorage.setItem('omnichat.prefs',was);return Array.isArray(p.prompts) && p.fontSize===16 && typeof p.votes==='object' && p.votes!==null && p.onClose==='tray' && !('keepInTray' in p) || p`));
+  check('a backup file from outside is taken only where it is well formed', await js(`const {cleanChat,cleanPrefs}=await import('/src/backup.js');const {DEFAULT_PREFS}=await import('/src/store.js');
+    const chat=cleanChat({id:'a1',messages:[{id:'m1',role:'user',content:'hi',images:['data:image/png;base64,x','https://example.com/x.png']},{id:'bad id',role:'user',content:'x'},{id:'m2',role:'system',content:'x'}],project:'<p>'});
+    const prefs=cleanPrefs({speed:'fast',uiScale:1.2,schedules:[{id:'s1',title:'t',prompt:'p',time:'08:00',on:true}]},structuredClone(DEFAULT_PREFS));
+    return cleanChat({id:'<x>',messages:[]})===null && chat.messages.length===1 && chat.messages[0].images.length===1 && chat.project===undefined
+      && !('speed' in prefs) && prefs.uiScale===1.2 && prefs.schedules[0].on===false || [chat,prefs.schedules]`));
   check('what happens on closing is one setting', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(200);const s=$('[data-on-close]');s.value='quit';s.dispatchEvent(new Event('change',{bubbles:true}));const saved=JSON.parse(localStorage.getItem('omnichat.prefs')).onClose;s.value='ask';s.dispatchEvent(new Event('change',{bubbles:true}));$('#toolClose').click();return saved`) === 'quit');
 
   // The Spotify player: away until Spotify opens, then shows and controls it.

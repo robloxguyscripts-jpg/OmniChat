@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable",
-    "test": "electron test/e2e.js && electron test/providers.js && electron test/shortcuts.js && electron test/spotify.js && electron test/agent.js && electron test/vault.js && electron test/keyring.js && electron test/runner.js && electron test/webguard.js && electron test/ollama.js && electron test/local-setup.js"
+    "test": "electron test/e2e.js && electron test/providers.js && electron test/shortcuts.js && electron test/spotify.js && electron test/keys.js && electron test/agent.js && electron test/vault.js && electron test/keyring.js && electron test/runner.js && electron test/webguard.js && electron test/ollama.js && electron test/local-setup.js"
   },
   "build": {
     "appId": "app.omnichat.desktop",
@@ -30,9 +30,7 @@
       "updater.js",
       "shortcuts.js",
       "agent.js",
-
       "processes.js",
-
       "websearch.js",
       "vault.js",
       "keys.js",
@@ -49,11 +47,13 @@
       "index.html",
       "src/**/*",
       "assets/icon.png",
-      "node_modules/**/*",
-      "!node_modules/@highlightjs/cdn-assets/{es,languages,styles}/**",
-      "!node_modules/pdfjs-dist/{build,web,types,cmaps,standard_fonts,wasm,image_decoders,iccs}/**",
-      "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
-      "!node_modules/@napi-rs/**"
+      "!node_modules/**/*",
+      "node_modules/pdfjs-dist/{package.json,LICENSE}",
+      "node_modules/pdfjs-dist/legacy/build/{pdf,pdf.worker}.min.mjs",
+      "node_modules/mammoth/{package.json,LICENSE,mammoth.browser.min.js}",
+      "node_modules/marked/{package.json,LICENSE,LICENSE.md,lib/marked.umd.js}",
+      "node_modules/dompurify/{package.json,LICENSE,dist/purify.min.js}",
+      "node_modules/@highlightjs/cdn-assets/{package.json,LICENSE,highlight.min.js}"
     ],
     "toolsets": {
       "appimage": "1.0.3"
