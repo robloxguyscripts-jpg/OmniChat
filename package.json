@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable",
-    "test": "electron test/e2e.js && electron test/providers.js && electron test/shortcuts.js && electron test/spotify.js && electron test/keys.js && electron test/agent.js && electron test/vault.js && electron test/keyring.js && electron test/runner.js && electron test/webguard.js && electron test/ollama.js && electron test/local-setup.js"
+    "test": "electron test/e2e.js && electron test/providers.js && electron test/shortcuts.js && electron test/spotify.js && electron test/keys.js && electron test/update-choice.js && electron test/agent.js && electron test/vault.js && electron test/keyring.js && electron test/runner.js && electron test/webguard.js && electron test/ollama.js && electron test/local-setup.js"
   },
   "build": {
     "appId": "app.omnichat.desktop",
