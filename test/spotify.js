@@ -1,0 +1,65 @@
+// The Spotify link, without touching anyone's music: npm test
+const { app } = require('electron');
+const { EventEmitter } = require('node:events');
+const { createSpotify, parseMac } = require('../spotify');
+
+let failed = 0;
+const check = (name, value) => (value === true || (failed += 1), console.log(value === true ? 'PASS' : 'FAIL', name, value === true ? '' : JSON.stringify(value)));
+
+app.whenReady().then(async () => {
+  try {
+    const linux = await createSpotify({ platform: 'linux', exec: () => { throw new Error('asked'); } }).state();
+    check('Linux is not supported and nothing is asked', linux.supported === false && linux.running === false);
+
+    const read = parseMac('playing\tSong\tBand\t200000\t12,5\n');
+    check('the macOS answer is read', read.playing && read.title === 'Song' && read.artist === 'Band' && read.duration === 200 && read.position === 12.5 || read);
+
+    const ran = [];
+    let open = '';
+    const mac = createSpotify({ platform: 'darwin', exec: async (file, args) => { ran.push(args.at(-1)); return file.endsWith('pgrep') ? open : 'paused\tSong\tBand\t1000\t0'; } });
+    check('a closed Spotify is left closed on macOS', !(await mac.control('next')).running && ran.length === 1 || ran);
+    open = '123\n';
+    const skipped = await mac.control('next');
+    check('macOS controls are sent', skipped.title === 'Song' && ran.some((r) => /to next track$/.test(r)) || ran);
+    ran.length = 0;
+    await mac.control('quit" & do shell script "x');
+    check('only known actions are sent', !ran.some((r) => /shell script/.test(r)) || ran);
+
+    // Windows, with a stand-in for the helper.
+    let helpers = 0, running = true, killed = 0;
+    const start = () => {
+      helpers += 1;
+      const child = new EventEmitter();
+      child.stdout = Object.assign(new EventEmitter(), { setEncoding() {} });
+      child.stdin = Object.assign(new EventEmitter(), { write: (line) => setImmediate(() => child.stdout.emit('data', `${JSON.stringify({ running, title: line.trim() })}\r\n`)) });
+      child.kill = () => { killed += 1; };
+      return child;
+    };
+    let listed = 'INFO: No tasks';
+    const windows = createSpotify({ platform: 'win32', exec: async () => listed, start });
+    check('no helper runs while Spotify is closed', !(await windows.state()).running && helpers === 0);
+    listed = 'Spotify.exe  123';
+    const answers = await Promise.all([windows.state(), windows.control('toggle')]);
+    check('one helper answers in order', helpers === 1 && answers[0].title === 'get' && answers[1].title === 'toggle' || [helpers, answers]);
+    running = false;
+    await windows.state();
+    check('the helper ends with Spotify', killed === 1);
+
+    // The real thing on this computer, only looking.
+    const here = createSpotify();
+    const state = await here.state();
+    here.stop();
+    check('this computer can be asked', typeof state.running === 'boolean' && state.supported === (process.platform !== 'linux') || state);
+    // The real Windows helper, whether or not Spotify is here.
+    if (process.platform === 'win32') {
+      const real = createSpotify({ exec: async () => 'Spotify.exe' });
+      const began = Date.now();
+      const answer = await real.state();
+      real.stop();
+      check('the Windows helper starts and answers', typeof answer.running === 'boolean' && Date.now() - began < 9500 || [answer, Date.now() - began]);
+    }
+  } catch (error) {
+    check(error.stack, false);
+  }
+  app.exit(failed ? 1 : 0);
+});

@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, needsTools, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
@@ -13,6 +13,7 @@ import { initCanvas, openCanvas, runInWindow, canvasKind, closeAsk, setCanvasOpe
 import { initVoice } from './voice.js';
 import { DOCUMENT_EXTENSIONS, readDocument, readFolder } from './documents.js';
 import { initExtras, openToolbox } from './extras.js';
+import { initSpotify } from './spotify.js';
 import { TEXT_EXTENSIONS, IMAGE_TYPES, MAX_TEXT_CHARS, supportsImages, extensionOf, withFiles } from './files.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -640,11 +641,13 @@ function historyFor(chat, reply, entry) {
   const before = chat.messages.slice(0, end);
   const lane = reply.lane || 0;
   const hasLane = new Set(before.filter((m) => m.arena && (m.lane || 0) === lane && m.content).map((m) => m.arena));
+  // What tools returned long ago is recalled only briefly.
+  const recent = new Set(before.filter((m) => m.tools?.length).slice(-2));
   const history = before
     // A reply stopped or failed before it said anything still closes its request;
     // left out, the model takes that request as waiting and goes back to it.
     .filter((m) => m.role === 'user' || ((m.content || m.stopped || m.error || m.tools?.length) && (!m.arena || (m.lane || 0) === (hasLane.has(m.arena) ? lane : 0))))
-    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? (stripThoughts(m.content) || '(That request ended without an answer and is over.)') + toolMemory(m.tools) : m.content, m.files), images: vision ? m.images : undefined }))
+    .map((m) => ({ role: m.role, content: withFiles(m.role === 'assistant' ? (stripThoughts(m.content) || '(That request ended without an answer and is over.)') + toolMemory(m.tools, recent.has(m) ? 1500 : 300) : m.content, m.files), images: vision ? m.images : undefined }))
     .filter((m) => m.role !== 'assistant' || m.content);
   const folder = chat.folder && `The user shared the folder "${chat.folder.name}". Use these files to answer.\n\n${withFiles('', chat.folder.files)}`;
   const system = [MODE_PROMPTS[prefs.mode] || MODE_PROMPTS.code, systemPrompt(), projectPrompt(chat), folder].filter(Boolean).join('\n\n');
@@ -686,7 +689,9 @@ async function run(chat, reply, entry, { only, background } = {}) {
     // Arena only compares answers, so neither side gets to act.
     const offered = reply.arena ? [] : await unlessStopped(availableTools(), signal);
     const asked = chat.messages[chat.messages.indexOf(reply) - 1]?.content || '';
-    const allowed = only ? offered.filter((t) => only.includes(t.name)) : offered;
+    // These take tool descriptions of their own and count every token sent.
+    const keyed = ['gemini', 'openrouter', 'groq'].includes(entry.provider);
+    const allowed = only ? offered.filter((t) => only.includes(t.name)) : keyed && !needsTools(asked) ? [] : offered;
     const tools = entry.provider === 'ollama' && !only
       ? await unlessStopped(routeTools(asked, allowed, (choices) => chooseRoute(entry.model, asked, choices, signal)), signal)
       : allowed;
@@ -697,7 +702,7 @@ async function run(chat, reply, entry, { only, background } = {}) {
     }
     if (tools.length) {
       if (messages[0]?.role !== 'system') messages.unshift({ role: 'system', content: '' });
-      messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools, entry.provider === 'ollama')].filter(Boolean).join('\n\n') };
+      messages[0] = { ...messages[0], content: [messages[0].content, toolPrompt(tools, entry.provider === 'ollama', keyed)].filter(Boolean).join('\n\n') };
     }
     let continuing = false; // the next part belongs straight after the last
     let reminded = false;
@@ -725,6 +730,7 @@ async function run(chat, reply, entry, { only, background } = {}) {
         entry,
         settings,
         messages: local ? messages : compact(messages),
+        onFit: () => toast(`Older parts of this chat were shortened to fit ${entry.source}'s limit.`),
         onWait: (seconds) => toast(`${entry.source} rate limit: going on in ${seconds} seconds.`),
         signal: local ? AbortSignal.any([signal, halt.signal]) : signal,
         temperature: prefs.useTemperature ? prefs.temperature : undefined,
@@ -1987,6 +1993,7 @@ if (window.omni?.platform === 'darwin') {
   document.querySelectorAll('[title*="Ctrl"]').forEach((el) => { el.title = el.title.replace('Ctrl', 'Cmd'); });
 }
 document.fonts.ready.then(renderPersona);
+initSpotify(prefs);
 initExtras({
   prefs,
   persistPrefs,

@@ -420,6 +420,62 @@ const NO_TOOLS = 'No tools or functions are available here. Do not call any: ans
 // What providers say when a model and the request disagree about tools.
 const TOOL_TROUBLE = /tool choice|tool_use_failed|not in request\.tools|failed to call a function|unexpected_tool_call|malformed_function_call|(tools?|function[ _]?calling|functions?)\b[^.]{0,40}(not supported|unsupported|not enabled|not available)|(not support|unsupported)[^.]{0,40}(tools?|functions?)\b/i;
 
+function spellOut({ messages, tools }) {
+  const [first, ...rest] = messages;
+  if (first?.role !== 'system' || first.content.includes(tools[0].description)) return messages;
+  return [{ ...first, content: `${first.content}\nWhat they do:\n${tools.map((t) => `- ${t.name}: ${t.description}`).join('\n')}` }, ...rest];
+}
+
+// Some keys may only send so much at once. This makes a request fit, giving up
+// what matters least first: long tool descriptions, then the oldest messages,
+// then the middle of the longest texts. The latest request always stays.
+const TOO_BIG = /request too large|reduce (your|the) (message|length|prompt|input)|maximum context length|context.length.exceeded|(prompt|input) is too long|exceeds? the (maximum|context|model)/i;
+const CUT = '\n[... shortened to fit this provider\'s limit ...]\n';
+const weigh = (messages, tools) => messages.reduce((sum, m) => sum + (m.content?.length || 0) + 20, 0) + (tools?.length ? JSON.stringify(tools).length : 0);
+
+export function fit(messages, tools, room) {
+  let list = messages;
+  let offered = tools;
+  const over = () => weigh(list, offered) - room;
+  if (over() > 0 && offered?.length) {
+    offered = offered.map((t) => ({
+      ...t,
+      description: String(t.description).slice(0, 140),
+      parameters: JSON.parse(JSON.stringify(t.parameters || {}, (key, value) => (key === 'description' && typeof value === 'string' ? value.slice(0, 60) : value)))
+    }));
+  }
+  // Everything from the user's latest own message on is this request.
+  const asked = () => list.findLastIndex((m) => m.role === 'user' && !m.content?.startsWith('Result of '));
+  while (over() > 0) {
+    const oldest = list.findIndex((m) => m.role !== 'system');
+    if (oldest < 0 || oldest >= asked()) break;
+    list = list.filter((_, at) => at !== oldest);
+  }
+  while (over() > 0) {
+    // The app's own rules are at the end of the system message, so more of it is kept.
+    const spare = list.map((m) => (m.content?.length || 0) - (m.role === 'system' ? 7000 : 600));
+    const most = Math.max(...spare);
+    if (most <= CUT.length) break;
+    const at = spare.indexOf(most);
+    const { role, content } = list[at];
+    const keep = content.length - Math.min(most, over() + CUT.length);
+    const end = role === 'system' ? Math.min(keep, 6000) : Math.floor(keep / 3);
+    list = list.map((m, i) => (i === at ? { ...m, content: content.slice(0, keep - end) + CUT + content.slice(content.length - end) } : m));
+  }
+  return { messages: list, tools: offered };
+}
+
+// How much each model has been found to take, so the next request fits at once.
+const rooms = new Map();
+
+// The share of a refused request that would have been accepted, with some to spare.
+export function share(message) {
+  const number = (found) => Number(found?.[1].replace(/,/g, ''));
+  const limit = number(/(?:\blimit:?|maximum context length is) ([\d,]+)/i.exec(message));
+  const requested = number(/\b(?:requested:?|resulted in)(?: about)? ([\d,]+)/i.exec(message));
+  return limit && requested > limit ? (limit / requested) * 0.85 : 0.6;
+}
+
 async function attempt(entry, settings, request) {
   try {
     await dispatch(entry, settings, request);
@@ -431,8 +487,9 @@ async function attempt(entry, settings, request) {
     const call = failedCall(error);
     if (request.tools?.length && call) return request.onCall(call.name, call.args);
     if (!TOOL_TROUBLE.test(message)) throw error;
-    // A model that takes no tool list still follows the written form.
-    if (request.tools?.length) return attempt(entry, settings, { ...request, tools: [] });
+    // A model that takes no tool list still follows the written form, and then
+    // needs to read there what each tool does.
+    if (request.tools?.length) return attempt(entry, settings, { ...request, tools: [], messages: spellOut(request) });
     if (request.messages.some((m) => m.content?.includes(NO_TOOLS))) throw error;
     const [first, ...rest] = request.messages;
     const messages = first?.role === 'system'
@@ -494,8 +551,10 @@ export async function chooseRoute(model, message, choices, signal, base = OLLAMA
   }
 }
 
-export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools, onWait }) {
+export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools, onWait, onFit }) {
   let received = false;
+  let fitted = 0; // times the request was made smaller
+  if (rooms.has(entry.id)) ({ messages, tools } = fit(messages, tools, rooms.get(entry.id)));
   let limited = 0; // times a rate limit was waited out
   // Puter may be waiting on its sign-in window, which must not be timed out.
   const timed = entry.provider !== 'puter' || window.puter?.auth?.isSignedIn?.() === true;
@@ -530,6 +589,20 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
       return { cut };
     } catch (error) {
       if (signal.aborted) throw error;
+      // Too big for this key or model: sent again, smaller.
+      if (!received && (error.status === 413 || TOO_BIG.test(error.message))) {
+        const size = weigh(messages, tools);
+        const room = Math.floor(size * share(error.message));
+        const less = fit(messages, tools, room);
+        if (fitted >= 3 || weigh(less.messages, less.tools) >= size) {
+          throw new Error(`This is more than ${entry.source} accepts at once for ${entry.model}, even shortened. Send a shorter message or fewer files, or pick another model. (${error.message.slice(0, 200)})`);
+        }
+        fitted += 1;
+        rooms.set(entry.id, room);
+        ({ messages, tools } = less);
+        if (fitted === 1) onFit?.();
+        continue;
+      }
       // A limit with a stated wait is sat out, not shown as a failure.
       if (!dog.stalled() && !received && error.wait > 0 && error.wait <= 65000 && limited < 4) {
         limited += 1;

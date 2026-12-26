@@ -70,6 +70,7 @@ export const DEFAULT_PREFS = {
   keepInTray: false,
   onClose: '',
   linkedEditor: '',
+  spotify: true, // the player in the sidebar, on Windows and macOS
   uiSize: 'auto',
   uiScale: 1,
   keyringAsked: false,

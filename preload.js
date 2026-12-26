@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld('omni', {
   close: () => ipcRenderer.invoke('window:close'),
   version: () => ipcRenderer.invoke('app:version'),
   setSize: (size, scale) => ipcRenderer.invoke('window:size', size, scale),
+  spotify: {
+    state: () => ipcRenderer.invoke('spotify:state'),
+    control: (action) => ipcRenderer.invoke('spotify:control', action)
+  },
   keyring: {
     status: () => ipcRenderer.invoke('keyring:status'),
     install: () => ipcRenderer.invoke('keyring:install')

@@ -60,6 +60,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Command palette** (`Ctrl+K`): switch models and run any action from the keyboard
 - **Retry with** another model on any reply; a failed reply offers a cheaper one
 - **Rate limits with your own key:** OmniChat waits the time the provider asks for and carries on, and asks for several file writes or searches in one request
+- **Requests that fit:** when a key or model refuses a request as too large, older parts of the chat are shortened and it is sent again
 
 ### Tools (MCP)
 - **Works with every model,** including the free Puter ones: web search and page reading, files in a workspace folder (`Documents/OmniChat Workspace` unless you pick another), commands, opening apps
@@ -131,6 +132,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux. On Windows an older copy never takes the shortcut from a newer one
 - On macOS, use `Cmd` wherever this page says `Ctrl`
 - Keep running in the tray (Windows and macOS), or pin the window on top. Closing the window offers **Minimize to tray** or **Quit**
+- **Spotify player (Windows and macOS only, Linux is not supported):** while the Spotify app is open, a small player at the foot of the sidebar shows the song and lets you play, pause and skip. No Spotify sign-in; macOS asks once for permission. Turn it off under Toolbox, App
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
 - **One-click updates:** the **Update** button downloads the new release from GitHub, checks its SHA-256 and restarts into it on Windows, macOS and Linux. The `.deb` install asks for your password. A copy that cannot replace itself, such as one run from the disk image, opens the releases page instead
 
@@ -217,6 +219,7 @@ OmniChat/
   main.js            window, loopback server, popups, permissions
   preload.js         window controls over IPC
   keys.js            holds API keys outside the page
+  spotify.js         reads and controls the Spotify app
   workspace.js       files for the workspace panel
   window-size.js     fits the window and text to the screen
   updater.js         self-update for all platforms

@@ -353,11 +353,33 @@ async function run(win) {
     return runaway('Sure. '+'I will help you. '.repeat(30))==='Sure. I will help you. ' && runaway('A normal answer with one sentence after another.')===null && runaway('-'.repeat(600))===null
       && searchFirst('who is the president of France',web)?.name==='web_search' && searchFirst('when was it released',web)===null && searchFirst('what is in my folder today',web)===null`) === true);
 
+  check('tools are described once, and left out of small talk', await js(`const {toolPrompt,needsTools}=await import('/src/tools.js');
+    const t=[{name:'web_search',description:'Looks things up online',args:{query:'words'}}];const brief=toolPrompt(t,false,true);
+    return brief.includes('- web_search(query)') && !brief.includes('Looks things up') && toolPrompt(t).includes('Looks things up')
+      && !needsTools('hi there') && !needsTools('thanks!') && needsTools('ok') && needsTools('list my files')`) === true);
+
   check('several calls in one reply all run, and old results are shortened', await js(`const {parseCall,laterCalls,compact}=await import('/src/tools.js');
     const one='<tool_call>{"name":"a","arguments":{}}</tool_call>';const raw='Ok. '+one+'\\n'+one.replace('"a"','"b"');
     const first=parseCall(raw,['a','b']);const more=laterCalls(raw,first,['a','b']);
     const big='Result of a (worked):\\n'+'x'.repeat(9000);const short=compact([{role:'user',content:big},{role:'user',content:big},{role:'user',content:big},{role:'user',content:big}]);
     return first.name==='a' && more.length===1 && more[0].name==='b' && short[0].content.length<3000 && short[1].content===big && short[3].content===big`) === true);
+
+  // The Spotify player: away until Spotify opens, then shows and controls it.
+  if (process.platform === 'linux') {
+    check('Linux says Spotify is not supported', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const t=$('.toolbox').innerText;$('#toolClose').click();return !$('.spotify') && t.includes('Linux is not supported')`));
+  } else {
+    check('the Spotify player is away while Spotify is closed', await js(`return !!$('.spotify') && $('.spotify').offsetHeight===0 && $('.spotify').inert`));
+    music.running = true;
+    await wait(7500);
+    await shot('spotify');
+    check('it shows what is playing, as plain text', await js(`const s=$('.spotify');return s.classList.contains('open') && !s.inert && s.offsetHeight>60 && $('.spotify-text b').textContent==='<b>Song</b>' && $('[data-spotify="toggle"]').title==='Pause' && s.innerText.includes('0:30') || s.outerHTML`));
+    await js(`$('[data-spotify="toggle"]').click();await wait(300);$('[data-spotify="next"]').click();await wait(300)`);
+    check('its buttons reach Spotify', music.asked.join() === 'toggle,next' && await js(`return $('[data-spotify="toggle"]').title`) === 'Play' || music.asked);
+    check('it can be turned off and on', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const c=$('[data-pref="spotify"]');c.click();await wait(900);const off=!$('.spotify').classList.contains('open');c.click();await wait(900);$('#toolClose').click();return off && $('.spotify').classList.contains('open')`));
+    music.running = false;
+    await wait(2500);
+    check('it leaves when Spotify closes', await js(`return !$('.spotify').classList.contains('open')`));
+  }
 
   // The custom personality box closes and comes back, and stays in use meanwhile.
   await js(`$('[data-persona="custom"]').click();await wait(600);$('#customPrompt').value='Talk like a pirate';$('#customPrompt').dispatchEvent(new Event('input'));`);
@@ -710,4 +732,11 @@ async function fixtures() {
   fs.writeFileSync(path.join(T, 't.pdf'), pdf);
 }
 setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 420000);
+// Spotify is played by a stand-in, so nobody's music is touched.
+const music = { supported: true, running: false, playing: true, title: '<b>Song</b>', artist: 'Band', position: 30, duration: 120, asked: [] };
+require(path.join(root, 'spotify.js')).createSpotify = () => ({
+  state: async () => music,
+  control: async (action) => { music.asked.push(action); if (action === 'toggle') music.playing = !music.playing; return music; },
+  stop() {}
+});
 require(path.join(root, 'main.js'));

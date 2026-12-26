@@ -42,12 +42,16 @@ export function nativeTools(tools) {
   });
 }
 
-export function toolPrompt(tools, local = false) {
+// Small talk needs no tools, and leaving them out saves most of the request. A
+// bare "ok" may be a yes to something, so it still gets them.
+export const needsTools = (text) => !SMALL_TALK.test(text) || /\b(ok(ay)?|cool|nice|great)\b/i.test(text);
+
+// brief is for providers that get each tool's full description beside this
+// text: saying it twice would only use up the key's limit.
+export function toolPrompt(tools, local = false, brief = false) {
   // A tool from the user's own MCP server is marked, so it is known as one.
-  // Providers with keys get each tool's full form beside this text, so here the
-  // names of the arguments are enough, and far fewer tokens are spent.
   const short = (args) => Object.fromEntries(Object.entries(args || {}).map(([key, value]) => [key, typeof value === 'string' ? value : value?.type || 'any']));
-  const lines = tools.map((t) => `- ${t.name} ${JSON.stringify(local ? t.args : short(t.args))}: ${t.name.includes('__') ? `(MCP server "${t.name.split('__')[0]}") ` : ''}${t.description}`);
+  const lines = brief ? tools.map((t) => `- ${t.name}(${Object.keys(t.args || {}).join(', ')})`) : tools.map((t) => `- ${t.name} ${JSON.stringify(local ? t.args : short(t.args))}: ${t.name.includes('__') ? `(MCP server "${t.name.split('__')[0]}") ` : ''}${t.description}`);
   const own = local
     ? '\n- Tools marked "MCP server" come from servers the user added. When one fits what they ask, call it without being told to.\n- After a command or tool has run, give its output in your answer, in a code block, unless the user asked you not to.\n- To find out a fact, use web_search. Never write code or a command for it. If you are not certain, search rather than answer from memory, and never invent details; if nothing is found, say you do not know.\n- Never announce the tool, search or command you are about to use: just call it. Do not show the command unless asked, and never repeat notes in square brackets.\n- After a search, use only what is about exactly what was asked, not something with a similar name. Prefer official pages, and say when pages disagree.'
     : '';
@@ -324,6 +328,6 @@ export function toolChips(steps = []) {
 }
 
 // What later turns are told about earlier tool use.
-export const toolMemory = (steps) => steps?.length
-  ? `\n\n[Tools used for that earlier request, which is finished. Never repeat them unless the latest message asks: ${steps.map((s) => `${s.name} ${s.summary} (${s.undone ? 'undone by the user' : s.ok ? 'worked' : 'failed'}): ${(s.output || '').slice(0, 1500)}${(s.output || '').length > 1500 ? ' (shortened in this recap; use the tool again to see all of it)' : ''}`).join(' | ')}]`
+export const toolMemory = (steps, room = 1500) => steps?.length
+  ? `\n\n[Tools used for that earlier request, which is finished. Never repeat them unless the latest message asks: ${steps.map((s) => `${s.name} ${s.summary} (${s.undone ? 'undone by the user' : s.ok ? 'worked' : 'failed'}): ${(s.output || '').slice(0, room)}${(s.output || '').length > room ? ' (shortened in this recap; use the tool again to see all of it)' : ''}`).join(' | ')}]`
   : '';

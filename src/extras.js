@@ -83,6 +83,9 @@ function renderTool() {
         <details class="size-more" ${prefs.uiSize === 'custom' ? 'open' : ''}><summary><i class="ph ph-sliders-horizontal"></i>Advanced: <span id="sizeValue">${Math.round(prefs.uiScale * 100)}%</span></summary>
           <input type="range" data-scale min="70" max="160" step="5" value="${Math.round(prefs.uiScale * 100)}" aria-label="Exact size">
           <button class="btn" id="sizeReset"><i class="ph ph-arrow-counter-clockwise"></i> Reset to Auto</button></details></div>
+      <div class="tool-card spot"><strong><i class="ph-fill ph-spotify-logo"></i>Spotify</strong>
+        ${window.omni?.platform === 'linux' ? '<span>The Spotify player works on Windows and macOS. Linux is not supported.</span>'
+    : `<label class="check"><input type="checkbox" data-pref="spotify" ${prefs.spotify ? 'checked' : ''}>Show a small player in the sidebar while Spotify is open</label>`}</div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-microphone"></i>Voice input</strong>
         <label class="pick">Microphone<select data-mic><option value="">System default</option></select></label></div>
       <div class="tool-card spot"><strong><i class="ph-fill ph-sparkle"></i>Updates</strong><span id="versionLine">Version ${escapeHtml(app.version || 'unknown')}</span>

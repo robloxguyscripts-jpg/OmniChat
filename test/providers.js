@@ -98,6 +98,37 @@ async function inPage() {
   }
   window.fetch = () => reply({ candidates: [{ content: { parts: [{ functionCall: { name: 'web_search', args: { query: 'x' } } }] }, finishReason: 'STOP' }] });
   results.push(['gemini native tool call', (await ask('gemini')) === written]);
+
+  {
+    // A key that takes little at once: Groq's own words, then a smaller request.
+    const { fit, share } = await import('/src/providers.js');
+    const refusal = 'Request too large for model `qwen/qwen3.8-27b` on input tokens per minute (ITPM): Limit 7000, Requested 7615, please reduce your message size and try again.';
+    const kept = window.fetch;
+    const sizes = [];
+    window.fetch = (_url, options) => {
+      const { messages } = JSON.parse(options.body);
+      const size = messages.reduce((sum, m) => sum + m.content.length, 0);
+      sizes.push(size);
+      return Promise.resolve(size > 28000 ? new Response(JSON.stringify({ error: { message: refusal } }), { status: 413 })
+        : new Response(JSON.stringify({ choices: [{ message: { content: `ok ${messages.at(-1).content}` }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } }));
+    };
+    let told = 0;
+    const big = () => {
+      let text = '';
+      return streamChat({
+        entry: { id: 'groq|small', provider: 'groq', model: 'small', source: 'Groq' }, settings, signal: new AbortController().signal, tools: [], onFit: () => { told += 1; }, onText: (part) => { text += part; },
+        messages: [{ role: 'system', content: 'rules' }, { role: 'user', content: 'old '.repeat(4000) }, { role: 'assistant', content: 'reply '.repeat(2000) }, { role: 'user', content: 'and then '.repeat(300) }, { role: 'assistant', content: 'sure' }, { role: 'user', content: 'the question' }]
+      }).then(() => text, (error) => `ERROR ${error.message}`);
+    };
+    const first = await big();
+    const second = await big();
+    window.fetch = kept;
+    results.push(['a request too large for the key is sent again smaller', first === 'ok the question' && told === 1 || [first, told, sizes]]);
+    results.push(['and the next one fits at once', second === 'ok the question' && sizes.length === 3 || [second, sizes]]);
+    const long = fit([{ role: 'system', content: 'rules' }, { role: 'user', content: `START${'x'.repeat(20000)}END` }], [], 9000).messages[1].content;
+    results.push(['a single long message keeps its start and end', long.startsWith('START') && long.endsWith('END') && long.length < 9000 || long.length]);
+    results.push(['the refused size is read', Math.abs(share(refusal) - (7000 / 7615) * 0.85) < 0.001 && share('too big') === 0.6]);
+  }
   const { retryAfter } = await import('/src/providers.js');
   const limit = (headers, body) => retryAfter(new Response('', { status: 429, headers }), body);
   results.push(['a rate limit says how long to wait', limit({ 'retry-after': '7' }, '') === 7000 && limit({}, 'Please retry in 12.5s.') === 12500

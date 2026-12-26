@@ -17,6 +17,7 @@ const { createLocalModels } = require('./local-models');
 const windowSize = require('./window-size');
 const keyring = require('./keyring');
 const vault = require('./vault');
+const spotify = require('./spotify').createSpotify();
 
 // A desktop Chromium does not know is given no keyring, even with one installed.
 if (process.platform === 'linux' && !app.commandLine.hasSwitch('password-store') && keyring.desktop(process.env) === 'other') {
@@ -43,6 +44,7 @@ const ROUTES = {
   '/src/providers.js': 'src/providers.js',
   '/src/whats-new.js': 'src/whats-new.js',
   '/src/workspace.js': 'src/workspace.js',
+  '/src/spotify.js': 'src/spotify.js',
   '/src/puter-bridge.js': 'src/puter-bridge.js',
   '/src/markdown.js': 'src/markdown.js',
   '/src/store.js': 'src/store.js',
@@ -442,6 +444,8 @@ handleWindowControl('file:answer', (_win, id, yes) => {
 // Anything else is asked in its own window, as is everything while the app is out of sight.
 const askForTool = (details) => (details.code && mainWindow?.isVisible() && !mainWindow.isMinimized() ? propose(details) : askUser(details));
 handleWindowControl('app:version', () => app.getVersion());
+handleWindowControl('spotify:state', () => spotify.state());
+handleWindowControl('spotify:control', (_win, action) => spotify.control(String(action)));
 handleWindowControl('window:size', (_window, size, scale) => {
   sizing = { size: String(size), scale: Number(scale) };
   resize();
@@ -839,6 +843,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    spotify.stop();
     globalShortcut.unregisterAll();
     agent?.close();
     watcher?.close();
