@@ -98,6 +98,10 @@ async function inPage() {
   }
   window.fetch = () => reply({ candidates: [{ content: { parts: [{ functionCall: { name: 'web_search', args: { query: 'x' } } }] }, finishReason: 'STOP' }] });
   results.push(['gemini native tool call', (await ask('gemini')) === written]);
+  const { retryAfter } = await import('/src/providers.js');
+  const limit = (headers, body) => retryAfter(new Response('', { status: 429, headers }), body);
+  results.push(['a rate limit says how long to wait', limit({ 'retry-after': '7' }, '') === 7000 && limit({}, 'Please retry in 12.5s.') === 12500
+    && limit({}, 'Please try again in 1m2.5s') === 62500 && limit({}, '{"retryDelay": "30s"}') === 30000 && limit({}, 'quota exceeded') === 0]);
   window.fetch = () => reply({ error: { message: 'Tool choice is none, but model called a tool', code: 'tool_use_failed', failed_generation: '{"name": "functions.web_search", "arguments": {"query": "x"}}' } }, 400);
   const recovered = await ask('groq');
   results.push(['a rejected call is recovered', recovered === written || recovered]);

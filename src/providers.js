@@ -224,7 +224,18 @@ async function check(response) {
     detail = describeError(first);
     failed = first?.error?.failed_generation;
   } catch { /* not JSON: keep the raw text */ }
-  throw Object.assign(new Error(`HTTP ${response.status}: ${detail || response.statusText}`), { status: response.status, failed_generation: failed });
+  throw Object.assign(new Error(`HTTP ${response.status}: ${detail || response.statusText}`), { status: response.status, failed_generation: failed, wait: retryAfter(response, body) });
+}
+
+// How long a rate limited provider says to wait, in milliseconds, or 0.
+export function retryAfter(response, body) {
+  if (response.status !== 429) return 0;
+  const header = Number(response.headers.get('retry-after'));
+  if (header > 0) return header * 1000;
+  const said = /"retryDelay":\s*"([\d.]+)s"/.exec(body) || /(?:retry|try again) (?:in|after) (?:(\d+)m(?!s))?\s*([\d.]+)\s*(ms|s)/i.exec(body);
+  if (!said) return 0;
+  if (said.length === 2) return Number(said[1]) * 1000;
+  return (Number(said[1] || 0) * 60000) + Number(said[2]) * (said[3] === 'ms' ? 1 : 1000);
 }
 
 const bodyError = (parsed) => Object.assign(new Error(describeError(parsed)), { failed_generation: parsed.error?.failed_generation });
@@ -333,22 +344,23 @@ async function streamOpenAI({ base, key, model, messages, signal, alive, whole, 
   });
   let reason = '';
   let got = false;
-  const call = { name: '', args: '' }; // streamed in pieces; only the first is used
+  const calls = []; // each is streamed in pieces
   await (whole ? readJSON : readSSE)(response, (chunk) => {
     const choice = chunk.choices?.[0];
     reason = choice?.finish_reason || reason;
     const text = choice?.delta?.content || choice?.message?.content;
     if (text) { got = true; onText(text); }
     for (const [at, piece] of (choice?.delta?.tool_calls || choice?.message?.tool_calls || []).entries()) {
-      if ((piece.index ?? at) !== 0) continue;
+      const call = (calls[piece.index ?? at] ||= { name: '', args: '' });
       call.name ||= piece.function?.name || '';
       const args = piece.function?.arguments;
       call.args += typeof args === 'string' ? args : args ? JSON.stringify(args) : '';
     }
   }, alive);
   if (LENGTH.test(reason)) onCut();
-  if (call.name) onCall(call.name, call.args);
-  else if (!got) emptyReply('The model', reason);
+  const named = calls.filter((call) => call?.name);
+  named.forEach((call) => onCall(call.name, call.args));
+  if (!named.length && !got) emptyReply('The model', reason);
 }
 
 async function streamGemini({ key, model, messages, signal, alive, whole, onText, onCall, onCut, tools, temperature }) {
@@ -482,8 +494,9 @@ export async function chooseRoute(model, message, choices, signal, base = OLLAMA
   }
 }
 
-export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools }) {
+export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools, onWait }) {
   let received = false;
+  let limited = 0; // times a rate limit was waited out
   // Puter may be waiting on its sign-in window, which must not be timed out.
   const timed = entry.provider !== 'puter' || window.puter?.auth?.isSignedIn?.() === true;
 
@@ -496,7 +509,7 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
   for (;;) {
     const limits = timeouts();
     const dog = watchdog(signal, timed ? (whole ? limits.whole : ['custom', 'ollama'].includes(entry.provider) ? limits.local : limits.first) : 0);
-    let native = null;
+    const native = [];
     let cut = false;
     const emit = (text) => {
       received = true;
@@ -509,14 +522,21 @@ export async function streamChat({ entry, settings, messages, signal, onText, te
       await attempt(entry, settings, {
         model: entry.model, messages, temperature, tools, whole, signal: dog.signal, alive: dog.alive,
         onText: emit,
-        onCall: (name, args) => { native ||= { name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args) }; },
+        onCall: (name, args) => { native.push({ name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args) }); },
         onCut: () => { cut = true; }
       });
       // A native call is handed on in the written form the app already reads.
-      if (native && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}<tool_call>${JSON.stringify(native)}</tool_call>`);
+      if (native.length && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}${native.map((call) => `<tool_call>${JSON.stringify(call)}</tool_call>`).join('\n')}`);
       return { cut };
     } catch (error) {
       if (signal.aborted) throw error;
+      // A limit with a stated wait is sat out, not shown as a failure.
+      if (!dog.stalled() && !received && error.wait > 0 && error.wait <= 65000 && limited < 4) {
+        limited += 1;
+        onWait?.(Math.ceil(error.wait / 1000));
+        await pause(Math.min(limits.retry ?? Infinity, error.wait + 500), signal);
+        continue;
+      }
       // An overloaded provider often answers a moment later.
       if (!dog.stalled() && !received && BUSY.has(error.status)) {
         if (retried) throw new Error(`${error.message} ${entry.source} is busy or out of quota: try again shortly or pick a lighter model.`);

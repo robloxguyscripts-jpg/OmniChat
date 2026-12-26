@@ -259,6 +259,15 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(home, 'long.js'), "for (let i = 1; i <= 3000; i++) console.log('line ' + i); console.log('héllo ✓ THE-END')");
     const long = (await sharp.call('run_command', { command: 'node long.js' })).output;
     check('long output keeps its start and end', /line 1\r?\n/.test(long) && long.includes('line 3000') && long.includes('héllo ✓ THE-END') && /left out/.test(long) && long.length < 8600 || long.slice(-300));
+    // A shell kept waiting behaves like a new one: folder, exit code, letters.
+    await sharp.list();
+    await new Promise((r) => setTimeout(r, 1500));
+    const where = await sharp.call('run_command', { command: 'node -e "console.log(process.cwd())"' });
+    const failing = await sharp.call('run_command', { command: 'exit 3' });
+    const missing = await sharp.call('run_command', { command: 'no-such-program-here' });
+    const letters = await sharp.call('run_command', { command: 'echo héllo' });
+    check('a waiting shell runs in the workspace and reports how it ended', where.output.startsWith('Exit code 0') && where.output.includes(path.basename(home))
+      && failing.output.startsWith('Exit code 3') && !missing.output.startsWith('Exit code 0') && letters.output.includes('héllo') || [where.output, failing.output, missing.output, letters.output]);
     await sharp.call('write_file', { path: 'parts.txt', content: 'one ' });
     await sharp.call('write_file', { path: 'parts.txt', content: 'two', append: true });
     check('a file can be written in parts', fs.readFileSync(path.join(home, 'parts.txt'), 'utf8') === 'one two');
