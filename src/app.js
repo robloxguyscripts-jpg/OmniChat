@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { showWhatsNew } from './whats-new.js';
 import { initWorkspace } from './workspace.js';
-import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
+import { availableTools, unlessStopped, toolPrompt, nativeTools, visibleText, parseCall, summarize, resultMessage, toolChips, toolMemory, handedBack, searchFirst, runaway, laterCalls, compact, takeOver, routeTools, tidy, factNote, wantsCode, dropCode, CALL_IT, MAX_STEPS } from './tools.js';
 import { listModels, setAddedModels, streamChat, describeError, listProviderModels, stripThoughts, loadOllama, warmOllama, chooseRoute } from './providers.js';
 import { initProjects, currentProject, allProjects, projectPrompt, mergeProjects, toggleProjectMenu } from './projects.js';
 import { due, dayKey } from './schedule.js';
@@ -706,41 +706,72 @@ async function run(chat, reply, entry, { only, background } = {}) {
     let written = null; // the last program the model saved to a file
     const searches = []; // what web searches returned, to check the answer against
     const local = entry.provider === 'ollama';
+    // A small model can go round in circles; these say when to stop it.
+    const made = new Set(); // calls already made for this reply
+    let circled = false;
+    let carried = 0; // times a cut off reply was asked to continue
+    const queued = []; // further calls from the same reply, still to run
+    const answers = []; // their results, sent back together
+    let spoken = ''; // the reply that made them
     for (let step = 0; ; step += 1) {
       const before = !reply.content ? '' : continuing ? reply.content : `${reply.content}\n\n`;
       continuing = false;
       let raw = '';
-      const { cut } = await streamChat({
+      const direct = !step && local && !only ? searchFirst(asked, tools) : null;
+      if (direct) raw = `<tool_call>${JSON.stringify({ name: direct.name, arguments: direct.args })}</tool_call>`;
+      const halt = new AbortController();
+      const next = queued.shift();
+      const { cut } = direct || next ? { cut: false } : await streamChat({
         entry,
         settings,
-        messages,
-        signal,
+        messages: local ? messages : compact(messages),
+        onWait: (seconds) => toast(`${entry.source} rate limit: going on in ${seconds} seconds.`),
+        signal: local ? AbortSignal.any([signal, halt.signal]) : signal,
         temperature: prefs.useTemperature ? prefs.temperature : undefined,
         tools: nativeTools(tools),
         onText: (text) => {
-          if (signal.aborted) return;
+          if (signal.aborted || halt.signal.aborted) return;
           raw += text;
+          const once = local ? runaway(raw) : null;
+          if (once !== null) {
+            raw = once;
+            halt.abort();
+          }
           const shown = tools.length ? visibleText(raw) : raw;
           const visible = local ? tidy(shown) : shown;
           if (visible) reply.content = before + visible;
           persistSoon();
           if (!frame) frame = requestAnimationFrame(reveal);
         }
+      }).catch((error) => {
+        // Stopped by the app for repeating itself: what it said once stands.
+        if (halt.signal.aborted && !signal.aborted) return { cut: false };
+        throw error;
       });
-      let call = tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null;
-      if (!call && !taken && !cut && !signal.aborted && entry.provider === 'ollama' && step < MAX_STEPS) {
+      let call = next || (tools.length && !signal.aborted ? parseCall(raw, tools.map((t) => t.name)) : null);
+      if (!next) {
+        spoken = call?.raw || '';
+        if (call && !call.broken && !local) {
+          const more = laterCalls(raw, call, tools.map((t) => t.name));
+          queued.push(...more);
+          if (more.length) spoken = raw;
+        }
+      }
+      // A command quoted after it has run is not run a second time.
+      if (!call && !taken && !cut && !halt.signal.aborted && !signal.aborted && entry.provider === 'ollama' && !made.size && step < MAX_STEPS) {
         call = takeOver(raw, chat.messages[chat.messages.indexOf(reply) - 1]?.content || '', tools.map((t) => t.name));
         taken = !!call;
       }
       if (!call) {
-        if (!reminded && !cut && !signal.aborted && tools.length && step < MAX_STEPS && handedBack(raw, tools.map((t) => t.name))) {
+        if (!reminded && !(local && made.size) && !cut && !halt.signal.aborted && !signal.aborted && tools.length && step < MAX_STEPS && handedBack(raw, tools.map((t) => t.name))) {
           reminded = true;
           reply.content = before.trimEnd();
           messages.push({ role: 'assistant', content: raw }, { role: 'user', content: CALL_IT });
           continue;
         }
         // A reply that did not fit is asked to carry on where it stopped.
-        if (!cut || signal.aborted || step >= MAX_STEPS) break;
+        if (!cut || halt.signal.aborted || signal.aborted || step >= MAX_STEPS || (local && carried >= 2)) break;
+        carried += 1;
         continuing = true;
         messages.push({ role: 'assistant', content: raw }, { role: 'user', content: 'Your reply was cut off at the length limit. Continue exactly where it stopped, without repeating anything.' });
         continue;
@@ -759,6 +790,20 @@ async function run(chat, reply, entry, { only, background } = {}) {
         reply.content ||= 'I stopped after three tool calls in a row failed. The steps above show why.';
         break;
       }
+      // The same call again, or a third search, gets no result: it is told to
+      // answer, and stopped if it still will not.
+      const key = `${call.name} ${JSON.stringify(call.args)}`;
+      if (local && !call.broken && (made.has(key) || (call.name === 'web_search' && searches.length >= 2))) {
+        if (circled) {
+          const last = reply.tools?.at(-1)?.output || '';
+          reply.content ||= last ? `\`\`\`\n${last.slice(0, 1500)}\n\`\`\`` : 'The model kept repeating itself, so I stopped it.';
+          break;
+        }
+        circled = true;
+        messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: 'You already have that result above. Do not call a tool again: answer my message now.' });
+        continue;
+      }
+      made.add(key);
       const done = { name: call.name, summary: summarize(call) };
       (reply.tools ||= []).push(done);
       refreshFull(reply);
@@ -790,8 +835,10 @@ async function run(chat, reply, entry, { only, background } = {}) {
         refreshFull(reply);
       }
       const enough = failures >= 3 ? '\n\nThree tool calls in a row have failed. Do not call another: tell the user what failed and what they can do.' : '';
-      messages.push({ role: 'assistant', content: call.raw }, { role: 'user', content: resultMessage(call.name, result) + enough });
       if (call.name === 'web_search' && result.ok) searches.push(result.output);
+      answers.push(resultMessage(call.name, result) + enough);
+      if (queued.length) continue;
+      messages.push({ role: 'assistant', content: spoken }, { role: 'user', content: answers.splice(0).join('\n\n') });
     }
     if (plain) reply.content = dropCode(reply.content);
     if (local && reply.content && !signal.aborted) reply.content += factNote(reply.content, searches);

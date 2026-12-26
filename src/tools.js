@@ -44,7 +44,10 @@ export function nativeTools(tools) {
 
 export function toolPrompt(tools, local = false) {
   // A tool from the user's own MCP server is marked, so it is known as one.
-  const lines = tools.map((t) => `- ${t.name} ${JSON.stringify(t.args)}: ${t.name.includes('__') ? `(MCP server "${t.name.split('__')[0]}") ` : ''}${t.description}`);
+  // Providers with keys get each tool's full form beside this text, so here the
+  // names of the arguments are enough, and far fewer tokens are spent.
+  const short = (args) => Object.fromEntries(Object.entries(args || {}).map(([key, value]) => [key, typeof value === 'string' ? value : value?.type || 'any']));
+  const lines = tools.map((t) => `- ${t.name} ${JSON.stringify(local ? t.args : short(t.args))}: ${t.name.includes('__') ? `(MCP server "${t.name.split('__')[0]}") ` : ''}${t.description}`);
   const own = local
     ? '\n- Tools marked "MCP server" come from servers the user added. When one fits what they ask, call it without being told to.\n- After a command or tool has run, give its output in your answer, in a code block, unless the user asked you not to.\n- To find out a fact, use web_search. Never write code or a command for it. If you are not certain, search rather than answer from memory, and never invent details; if nothing is found, say you do not know.\n- Never announce the tool, search or command you are about to use: just call it. Do not show the command unless asked, and never repeat notes in square brackets.\n- After a search, use only what is about exactly what was asked, not something with a similar name. Prefer official pages, and say when pages disagree.'
     : '';
@@ -53,8 +56,8 @@ export function toolPrompt(tools, local = false) {
     ? '\n- Be quick: use run_command for almost everything, and gather all you need in one command, not many small steps. Use it instead of list_files and read_file, but never for the web. To show or run a program the user asked for, put it in a code block instead: the app runs it. To run a program file that already exists, use open on it: the app runs it inside itself.\n- Anything from the web goes through web_search, or web_fetch for a link you have. Never fetch it with run_command (no curl, wget or Invoke-WebRequest to read pages). One good search is usually enough.'
     : '';
   return `You can use tools on the user's computer. Today is ${new Date().toDateString()}. The system is ${{ win32: 'Windows (commands run in PowerShell)', darwin: 'macOS', linux: 'Linux' }[window.omni?.platform] || 'unknown'}.
-To use a tool, end your reply with exactly one call in this form, then stop and wait for the result:
-<tool_call>{"name":"tool_name","arguments":{"key":"value"}}</tool_call>
+To use a tool, end your reply with ${local ? 'exactly one call' : 'the call'} in this form, then stop and wait for the result:
+<tool_call>{"name":"tool_name","arguments":{"key":"value"}}</tool_call>${local ? '' : '\nWhen several calls do not depend on each other (writing several files, several searches or lookups), put them all in the same reply, one after another: every reply counts against the request limit.'}
 Rules:
 - When a question needs current information (news, prices, versions, weather, anything recent), use web_search first without being asked.
 - When the user gives a link, or asks about an article, read it with web_fetch. If they say nothing else about it, summarize it: one line on what it is, then the key points as a short list.
@@ -97,6 +100,28 @@ function fullName(name, names) {
   if (names.includes(name)) return name;
   const meant = names.filter((n) => n.endsWith(`__${name}`));
   return meant.length === 1 ? meant[0] : name;
+}
+
+// The calls written after the first one in the same reply, in order.
+export function laterCalls(raw, first, names = []) {
+  const found = [];
+  let rest = raw.slice(first.raw.length);
+  for (let call; found.length < 7 && /^\s*<(tool_call|function_call)>/.test(rest) && (call = parseCall(rest, names)) && !call.broken;) {
+    found.push({ ...call, before: '' });
+    rest = rest.slice(call.raw.length);
+  }
+  return found;
+}
+
+// A long task sends everything again each step, which uses up a provider's
+// tokens per minute. Big results from older steps are shortened.
+export function compact(messages) {
+  const results = messages.map((m, at) => (m.role === 'user' && m.content.startsWith('Result of ') ? at : -1)).filter((at) => at >= 0);
+  const old = results.at(-3) ?? -1;
+  return messages.map((m, at) => {
+    if (at >= old || m.content?.length <= 3000 || !/^Result of |<tool_call>/.test(m.content)) return m;
+    return { ...m, content: `${m.content.slice(0, 2500)}\n[... the rest of this earlier step is left out; use the tool again if it is needed]` };
+  });
 }
 
 // names are the tools on offer, so ordinary JSON in an answer is left alone.
@@ -163,6 +188,17 @@ const PAST = /^\s*(what|when|who) (was|were|did)\b/i;
 const lookUp = (text) => (ASKS_FACT.test(text) || /^\s*tell me about\b/i.test(text)) && !ASKS_CODE.test(text)
   && (WANTS_WEB.test(text) || NAMED.test(text) || PAST.test(text));
 
+// A plain question of current fact, about the world and not this computer, that
+// needs nothing from earlier in the chat.
+const OWN_THINGS = /\b(my|file|files|folder|directory|computer|workspace)\b|https?:\/\//i;
+const POINTS_BACK = /\b(it|its|he|she|they|them|this|that|these|those|him|her|one)\b/i;
+const plainFact = (text) => lookUp(text) && !OWN_THINGS.test(text);
+
+// The search a local model would only ask for is made straight away, which
+// saves it a whole turn.
+export const searchFirst = (text, tools) => (plainFact(text) && !POINTS_BACK.test(text) && tools.some((t) => t.name === 'web_search')
+  && tools.every((t) => WEB.includes(t.name)) ? { name: 'web_search', args: { query: text.slice(0, 300) } } : null);
+
 // What a local model chooses between, limited to what is on offer.
 export function routes(offered) {
   const own = offered.filter((t) => t.name.includes('__'));
@@ -185,11 +221,30 @@ const forRoute = (route, offered) => offered.filter((t) => ({
 export async function routeTools(text, offered, choose) {
   if (!offered.length || SMALL_TALK.test(text)) return [];
   if (GOES_ON.test(text)) return offered;
+  // No need to ask the model where an obvious one goes.
+  if (plainFact(text) && !offered.some((t) => t.name.includes('__')) && offered.some((t) => t.name === 'web_search')) return forRoute('web', offered);
   const route = await choose(routes(offered));
   if (!route) return pickTools(text, offered);
   // A plain question of current fact is searched even if the model thinks it knows.
   if (route === 'answer' && lookUp(text)) return forRoute('web', offered);
   return forRoute(route, offered);
+}
+
+// A small model can get stuck writing the same words over and over. Returns
+// the text with one copy of them, or null when it is not repeating.
+export function runaway(text) {
+  const end = text.slice(-2400);
+  for (let size = 6; size <= 600; size += 1) {
+    const unit = end.slice(-size);
+    const times = size < 40 ? Math.ceil(240 / size) : 4;
+    if (end.length < size * times || !/\p{L}{2}/u.test(unit) || !end.endsWith(unit.repeat(times))) continue;
+    // What was found may itself be the same words twice over.
+    const one = /^([\s\S]+?)\1+$/.exec(unit)?.[1] || unit;
+    let kept = text;
+    while (kept.endsWith(one + one)) kept = kept.slice(0, -one.length);
+    return kept;
+  }
+  return null;
 }
 
 // Small local models announce what they are about to do, and copy the app's

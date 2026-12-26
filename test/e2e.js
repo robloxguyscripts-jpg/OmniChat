@@ -323,6 +323,42 @@ async function run(win) {
   } else console.log('SKIP the Ollama library: ollama.com could not be reached');
   await js(`$('#ollamaClose').click();`);
 
+  // A local model that keeps asking for the same thing is stopped.
+  const usual = await js(`return $('#modelName').textContent`);
+  await js(`window.realFetch=window.fetch;window.localCalls=0;window.fetch=(u,o)=>{u=String(u);
+    if(u.includes('/api/tags'))return Promise.resolve(new Response('{"models":[{"name":"llama3.2:latest"}]}'));
+    if(u.includes('/api/chat')){if(JSON.parse(o.body).stream===false)return Promise.resolve(new Response('{"message":{"content":"{\\\\"route\\\\":\\\\"computer\\\\"}"}}'));
+      window.localCalls++;return Promise.resolve(new Response(JSON.stringify({message:{content:'<tool_call>{"name":"list_files","arguments":{"path":"."}}</tool_call>'},done:false})+'\\n{"done":true,"done_reason":"stop"}\\n'));}
+    return window.realFetch(u,o);};
+    $('#newChatBtn').click();$('#modelPill').click();await wait(1000);[...$$('#modelMenu button')].find((b)=>b.textContent.includes('llama3.2')).click();await wait(600);`);
+  await send('list my files');
+  await wait(3000);
+  const circles = await js(`return [window.localCalls,$$('.message.assistant').at(-1).querySelectorAll('.tool-step').length,$('#sendBtn').title]`);
+  check('a local model going round in circles is stopped', circles[0] === 3 && circles[1] === 1 || circles);
+  // One that keeps writing the same words is stopped, without an error.
+  await js(`window.fetch=(u,o)=>{u=String(u);
+    if(u.includes('/api/tags'))return Promise.resolve(new Response('{"models":[{"name":"llama3.2:latest"}]}'));
+    if(u.includes('/api/chat')){if(JSON.parse(o.body).stream===false)return Promise.resolve(new Response('{"message":{"content":"{\\\\"route\\\\":\\\\"answer\\\\"}"}}'));
+      const line=JSON.stringify({message:{content:'The sentence is here. '},done:false})+'\\n';
+      return Promise.resolve(new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(line.repeat(40)));o.signal.addEventListener('abort',()=>c.error(o.signal.reason));}})));}
+    return window.realFetch(u,o);};
+    $('#newChatBtn').click();`);
+  await send('say something nice');
+  await wait(2000);
+  const stopped = await js(`return $$('.message.assistant').at(-1).innerText`);
+  check('a local model repeating its words is stopped cleanly', stopped.split('The sentence is here.').length === 2 && !/abort|Regenerate to|error/i.test(stopped) || stopped);
+  await js(`window.fetch=window.realFetch;$('#modelPill').click();await wait(800);[...$$('#modelMenu button')].find((b)=>b.textContent.includes(${JSON.stringify(usual)})).click();await wait(400);$('#newChatBtn').click();`);
+  check('repeated words are cut and an obvious question is searched at once', await js(`const {runaway,searchFirst}=await import('/src/tools.js');
+    const web=[{name:'web_search'},{name:'web_fetch'}];
+    return runaway('Sure. '+'I will help you. '.repeat(30))==='Sure. I will help you. ' && runaway('A normal answer with one sentence after another.')===null && runaway('-'.repeat(600))===null
+      && searchFirst('who is the president of France',web)?.name==='web_search' && searchFirst('when was it released',web)===null && searchFirst('what is in my folder today',web)===null`) === true);
+
+  check('several calls in one reply all run, and old results are shortened', await js(`const {parseCall,laterCalls,compact}=await import('/src/tools.js');
+    const one='<tool_call>{"name":"a","arguments":{}}</tool_call>';const raw='Ok. '+one+'\\n'+one.replace('"a"','"b"');
+    const first=parseCall(raw,['a','b']);const more=laterCalls(raw,first,['a','b']);
+    const big='Result of a (worked):\\n'+'x'.repeat(9000);const short=compact([{role:'user',content:big},{role:'user',content:big},{role:'user',content:big},{role:'user',content:big}]);
+    return first.name==='a' && more.length===1 && more[0].name==='b' && short[0].content.length<3000 && short[1].content===big && short[3].content===big`) === true);
+
   // The custom personality box closes and comes back, and stays in use meanwhile.
   await js(`$('[data-persona="custom"]').click();await wait(600);$('#customPrompt').value='Talk like a pirate';$('#customPrompt').dispatchEvent(new Event('input'));`);
   await shot('persona-open');

@@ -59,9 +59,11 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Clean replies:** thinking that a model writes into its answer as `<thought>` or `<think>` blocks is hidden
 - **Command palette** (`Ctrl+K`): switch models and run any action from the keyboard
 - **Retry with** another model on any reply; a failed reply offers a cheaper one
+- **Rate limits with your own key:** OmniChat waits the time the provider asks for and carries on, and asks for several file writes or searches in one request
 
 ### Tools (MCP)
 - **Works with every model,** including the free Puter ones: web search and page reading, files in a workspace folder (`Documents/OmniChat Workspace` unless you pick another), commands, opening apps
+- **Quick:** a search stops waiting for slow engines and pages, a shell is kept ready for the next command, and a local model that repeats itself is stopped
 - **Searches by itself** when a question needs current information, reads the top articles and answers with their links
 - **Summarizes articles:** send a link to get the key points
 - **Add MCP servers** in the usual `mcpServers` format (stdio servers); they start with the app, so the first message does not wait for them

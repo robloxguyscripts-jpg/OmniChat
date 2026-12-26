@@ -320,14 +320,17 @@ function region() {
 }
 
 // Enough is enough: three good pages, or whatever arrived shortly after the
-// first one did. A slow site does not hold up the answer.
-function gather(tasks, enough, grace) {
+// first one did. A slow site does not hold up the answer, and after `most`
+// the answer is made from what there is.
+function gather(tasks, enough, grace, most) {
   return new Promise((resolve) => {
     const got = [];
     let left = tasks.length;
     let timer;
+    const last = setTimeout(() => done(), most);
     const done = () => {
       clearTimeout(timer);
+      clearTimeout(last);
       resolve(got.slice().sort((a, b) => a.rank - b.rank).map((g) => g.value));
     };
     if (!left) done();
@@ -364,10 +367,10 @@ async function search(fetcher, query) {
   const hits = (close.length ? close : all).slice(0, 7);
   if (!hits.length) throw new Error('The search returned nothing. Try again with other words.');
   const read = (await gather(hits.slice(0, 5).map(async (hit) => {
-    const html = await get(fetcher, publicUrl(hit.url), 4500);
+    const html = await get(fetcher, publicUrl(hit.url), 3500);
     const text = article(html);
     return text.length > 400 && { hit, text, date: published(html) };
-  }), 3, 1200)).slice(0, 3);
+  }), 3, 500, 2500)).slice(0, 3);
   const articles = read.map(({ hit, text, date }) => `ARTICLE from ${hit.url}${date ? ` (dated ${date})` : ''}\n${passages(text, words, 1700)}`);
   const list = hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 160)}`);
   return [`Searched on ${new Date().toISOString().slice(0, 10)}. Trust the newest dated source, and say so if sources disagree.`, ...articles, 'RESULTS', ...list].join('\n\n');
@@ -375,11 +378,21 @@ async function search(fetcher, query) {
 
 async function ask(fetcher, query, language, country) {
   const q = encodeURIComponent(query);
-  const engines = await Promise.allSettled([
+  // Once one engine has answered, the other gets a moment and no more.
+  const lists = [[], []];
+  const engines = [
     get(fetcher, `https://html.duckduckgo.com/html/?q=${q}&kl=${country.toLowerCase()}-${language}`, 7000).then(duckduckgo),
     get(fetcher, `https://www.bing.com/search?format=rss&q=${q}&setlang=${language}-${country}&cc=${country}&mkt=${language}-${country}`, 7000).then(bing)
-  ]);
-  const lists = engines.map((e) => (e.status === 'fulfilled' ? e.value.slice(0, 8) : []));
+  ];
+  await new Promise((resolve) => {
+    let left = engines.length;
+    let timer;
+    const done = () => { clearTimeout(timer); resolve(); };
+    engines.forEach((engine, at) => engine.then((hits) => {
+      lists[at] = hits.slice(0, 8);
+      if (hits.length) timer ||= setTimeout(done, 600);
+    }, () => {}).finally(() => { left -= 1; if (!left) done(); }));
+  });
   // Taken in turns, so neither engine's best results are pushed out.
   return Array.from({ length: 8 }, (_, i) => lists.map((list) => list[i])).flat().filter((hit) => hit && /^https?:/.test(hit.url));
 }
@@ -398,7 +411,7 @@ function exec(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     // Its own process group on macOS and Linux, so the whole tree can be ended.
     const { timeout, group = 'agent', onData, onSpawn, ...rest } = options;
-    const child = spawn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...rest });
+    const child = options.child || spawn(command, args, { windowsHide: true, detached: process.platform !== 'win32', ...rest });
     running.set(child, group);
     // The start and the latest end of the output are both kept.
     let head = '';
@@ -423,7 +436,11 @@ function exec(command, args, options = {}) {
     const limit = options.timeout || 60000;
     const timer = setTimeout(() => { end(child); add(`\n[stopped after ${limit / 1000} seconds]`); }, limit);
     child.once('error', (error) => { clearTimeout(timer); running.delete(child); reject(error); });
-    child.once('exit', (code) => setTimeout(() => { clearTimeout(timer); running.delete(child); resolve({ code, output: collected() }); }, 100));
+    // Done as soon as the output is closed. Something the command left running
+    // can hold it open, so the end of the command itself is enough shortly after.
+    const finish = (code) => { clearTimeout(timer); running.delete(child); resolve({ code, output: collected() }); };
+    child.once('close', finish);
+    child.once('exit', (code) => setTimeout(finish, 100, code));
   });
 }
 
@@ -436,9 +453,41 @@ const shellCommand = (command) => (process.platform === 'win32'
   ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIDE + command]]
   : ['/bin/sh', ['-c', command]]);
 
+// Starting PowerShell takes a quarter of a second or more, so one is kept
+// started and waiting. It reads the folder and the command from its input, and
+// closes by itself if the app does.
+const WAITING = '$line = [Console]::In.ReadLine(); if (-not $line) { exit }; $part = $line.Split(" "); $utf8 = [Text.Encoding]::UTF8; '
+  + 'Set-Location -LiteralPath $utf8.GetString([Convert]::FromBase64String($part[0])); [Environment]::CurrentDirectory = (Get-Location).ProviderPath; '
+  + '. ([ScriptBlock]::Create($utf8.GetString([Convert]::FromBase64String($part[1]))))';
+let spare = null;
+function prepareShell() {
+  if (process.platform !== 'win32' || (spare && spare.exitCode === null && !spare.killed)) return;
+  spare = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WAITING.replace(/"/g, "'")], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  spare.on('error', () => { spare = null; });
+  spare.stdin.on('error', () => {});
+}
+
+async function shell(command, cwd) {
+  const child = spare && spare.exitCode === null && !spare.killed ? spare : null;
+  spare = null;
+  if (!child) {
+    const cold = exec(...shellCommand(command), { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Not at the same time as this one: two starting together are both slow.
+    cold.then(prepareShell, prepareShell);
+    return cold;
+  }
+  const encode = (text) => Buffer.from(text, 'utf8').toString('base64');
+  // The exit code is what powershell -Command would have given.
+  const result = exec(null, null, { child });
+  child.stdin.end(`${encode(cwd)} ${encode(`${WIDE}${command}\nif ($?) { exit 0 } else { exit 1 }`)}\n`);
+  prepareShell();
+  return result;
+}
+
 // A minimal MCP client over stdio: one JSON-RPC message per line.
 function connect(name, { command, args = [], env = {} }) {
-  const child = spawn(command, args, { env: { ...process.env, ...env }, windowsHide: true, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'ignore'] });
+  // npx uses the copy it already has instead of asking the registry each time.
+  const child = spawn(command, args, { env: { npm_config_prefer_offline: 'true', ...process.env, ...env }, windowsHide: true, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'ignore'] });
   const waiting = new Map();
   let buffer = '';
   let id = 0;
@@ -543,11 +592,16 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
     const each = Object.entries(parseServers(state.servers)).map(async ([name, config]) => {
       let client = clients.get(name);
       // One that keeps failing is not started again for every message.
-      if (!client || (!client.alive() && Date.now() - client.started > 60000)) clients.set(name, client = connect(name, config));
+      if (!client || (!client.alive() && Date.now() - client.started > 60000)) {
+        const again = !!client;
+        clients.set(name, client = connect(name, config));
+        client.again = again;
+      }
       // A server still starting (a first npx download, say) joins a later
       // message. It is waited for only in its first seconds, not every time.
       let timer;
-      const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), Math.max(0, client.started + 4000 - Date.now())); });
+      // One that had to be started again is not waited for at all.
+      const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), client.again ? 0 : Math.max(0, client.started + 4000 - Date.now())); });
       try {
         return (await Promise.race([client.ready, late])).map((tool) => ({ server: name, tool }));
       } catch (error) {
@@ -565,6 +619,8 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
 
   async function list() {
     if (state.mode === 'off') return [];
+    // A message is being sent: have a shell ready for the command it may need.
+    if (state.mode !== 'read') prepareShell();
     const builtIn = TOOLS.filter(([name]) => state.mode !== 'read' || READ_ONLY.has(name))
       .map(([name, description, args]) => ({ name, description, args }));
     const added = (await servers()).map(({ server, tool }) => ({
@@ -617,7 +673,7 @@ function createAgent({ file, home, backups, fetcher, ask, openExternal, openPath
       }
       await allow(true, { title: 'Run a command', text, risk: shown });
       made.undo = snapshot(backups, targets);
-      const result = await exec(...shellCommand(text), { cwd: full, stdio: ['ignore', 'pipe', 'pipe'] });
+      const result = await shell(text, full);
       return `Exit code ${result.code}\n${result.output}`;
     },
     async open({ target }, made) {
