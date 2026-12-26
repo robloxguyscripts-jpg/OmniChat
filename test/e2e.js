@@ -441,8 +441,8 @@ async function run(win) {
       const real=navigator.mediaDevices.getDisplayMedia;let asked=0;navigator.mediaDevices.getDisplayMedia=async()=>{asked++;return out.stream.clone()};
       const sw=async(on)=>{const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(200);const b=$('[data-pref="spotifyBeat"]');if(b.checked!==on)b.click();$('#toolClose').click();};
       await sw(false);await wait(1800);const off=!$('.spotify').classList.contains('live');await sw(true);await wait(1500);
-      const on=[],rest=[];for(let i=0;i<60;i++){await wait(40);const h=$('.spotify em s').offsetHeight/$('.spotify em').offsetHeight;(window.beatOn?on:rest).push(h);}
-      const high=$$('.spotify em s')[2].offsetHeight/$('.spotify em').offsetHeight;const live=$('.spotify').classList.contains('live');
+      const on=[],rest=[],top=[];for(let i=0;i<60;i++){await wait(40);const h=$('.spotify em s').offsetHeight/$('.spotify em').offsetHeight;(window.beatOn?on:rest).push(h);top.push($$('.spotify em s')[2].offsetHeight/$('.spotify em').offsetHeight);}
+      const high=top.sort((a,b)=>a-b)[30];const live=$('.spotify').classList.contains('live');
       await sw(false);await wait(1900);const after=$('.spotify').classList.contains('live');clearInterval(flip);navigator.mediaDevices.getDisplayMedia=real;window.requestAnimationFrame=frames;const ran=c.currentTime>1;c.close();
       const mean=(l)=>l.reduce((a,b)=>a+b,0)/l.length;return {ran,off,live,after,asked,hidden:document.hidden,on:mean(on),rest:mean(rest),high}`);
     if (!lines.ran) console.log('SKIP the lines with live sound: no audio clock here');
