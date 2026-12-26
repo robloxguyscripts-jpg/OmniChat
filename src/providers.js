@@ -706,114 +706,132 @@ export async function chooseRoute(address, model, message, choices, signal) {
   }
 }
 
+// Native calls are handed on in the written form the app already reads. Arguments
+// that are not JSON, or were cut short, go as they are so they are asked again.
+const writtenCalls = (calls, cut) => calls.map(({ name, arguments: args, said }) => (args ? `<tool_call>${JSON.stringify({ name, arguments: args })}</tool_call>`
+  : `<tool_call>{"name":${JSON.stringify(name)},"arguments":${said}${cut ? '' : '</tool_call>'}`)).join('\n');
+
+// The reply is what is too big, not the request, so that is what shrinks.
+function shorterReply(error, request) {
+  if (!LONGEST_REPLY.test(error.message) || !/too large/i.test(error.message)) return false;
+  const most = Math.floor(Number(/limit:? ([\d,]+)/i.exec(error.message)?.[1].replace(/,/g, '')) * 0.9);
+  if (!(most >= 100) || replies.get(request.entry.id)?.most <= most) return false;
+  replies.set(request.entry.id, { most });
+  request.askForBrevity();
+  request.onFit?.('reply');
+  return true;
+}
+
+// Too big for this key or model: sent again, smaller.
+function shorterRequest(error, request) {
+  if (error.status !== 413 && !TOO_BIG.test(error.message)) return false;
+  const { entry } = request;
+  const size = weigh(request.messages, request.tools);
+  const room = Math.floor(size * share(error.message));
+  const less = fit(request.messages, request.tools, room);
+  if (request.fitted >= 3 || weigh(less.messages, less.tools) >= size) {
+    throw new Error(`This is more than ${entry.source} accepts at once for ${entry.model}, even shortened. Send a shorter message or fewer files, or pick another model. (${error.message.slice(0, 200)})`);
+  }
+  request.fitted += 1;
+  rooms.set(entry.id, room);
+  Object.assign(request, less);
+  if (request.fitted === 1) request.onFit?.();
+  return true;
+}
+
+// A wait this long is a daily limit, and asking again only uses up more of it.
+function usedUp(error, entry) {
+  const minutes = Math.ceil(error.wait / 60000);
+  const kind = /per day|\b[RT]PD\b/i.test(error.message) ? 'daily limit' : 'limit';
+  return new Error(`${entry.source}'s ${kind} for ${entry.model} is used up. It frees up in about ${minutes >= 90 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`}. Other models have limits of their own, so you can switch and carry on.`);
+}
+
+/** After a failed try: returns when the request should be sent again, and
+ * throws what to show when it should not. */
+async function recover(error, request, stalled) {
+  const { entry, signal, received, onWait } = request;
+  if (signal.aborted) throw error;
+  if (!received && (shorterReply(error, request) || shorterRequest(error, request))) return;
+  // A limit with a stated wait is sat out, not shown as a failure.
+  if (!stalled && !received && error.wait > 0 && error.wait <= 65000 && request.limited < 4) {
+    request.limited += 1;
+    onWait?.(Math.ceil(error.wait / 1000));
+    return pause(Math.min(timeouts().retry ?? Infinity, error.wait + 500), signal);
+  }
+  if (error.wait > 65000) throw usedUp(error, entry);
+  // An overloaded provider often answers a moment later.
+  if (!stalled && !received && BUSY.has(error.status)) {
+    if (request.retried) throw new Error(`${error.message} ${entry.source} is busy or out of quota: try again shortly or pick a lighter model.`);
+    request.retried = true;
+    return pause(timeouts().retry ?? 2000, signal);
+  }
+  if (!stalled) throw error;
+  if (received) throw new Error('The reply stopped partway: the model went silent. Try Regenerate.');
+  if (request.whole) throw new Error(`No reply from ${entry.source}. Check your connection, key and model ID, or any VPN or antivirus that filters web traffic.`);
+  // A stream that never says anything is asked again for the reply in one piece,
+  // which gets through proxies and antivirus tools that hold streams back.
+  request.whole = true;
+}
+
+// How long one try may take to start, and to go on.
+function patienceFor(entry, whole) {
+  const limits = timeouts();
+  // These think in silence for longer before they write.
+  const { patient, slowStart } = traits(entry.provider);
+  // Puter may be waiting on its sign-in window, which must not be timed out.
+  const timed = entry.provider !== 'puter' || window.puter?.auth?.isSignedIn?.() === true;
+  const first = whole ? limits.whole : patient || slowStart ? limits.local : limits.first;
+  return { first: timed ? first : 0, idle: patient ? limits.local : limits.idle };
+}
+
 /**
  * Streams one reply, shortening the request and trying again where a limit asks for it.
  * @param {{ entry: import('./store.js').ModelEntry, settings: object, messages: object[], signal: AbortSignal,
  *   onText: (text: string) => void, temperature?: number, tools?: object[],
- *   onWait?: (seconds: number) => void, onFit?: () => void }} request
+ *   onWait?: (seconds: number) => void, onFit?: (what?: 'reply') => void }} options
  */
 export async function streamChat({ entry, settings, messages, signal, onText, temperature, tools, onWait, onFit }) {
-  let received = false;
-  let fitted = 0; // times the request was made smaller
-  if (rooms.has(entry.id)) ({ messages, tools } = fit(messages, tools, rooms.get(entry.id)));
-  const brief = () => {
+  // What the tries so far have changed.
+  const request = { entry, signal, messages, tools, onWait, onFit, received: false, whole: false, retried: false, fitted: 0, limited: 0 };
+  if (rooms.has(entry.id)) Object.assign(request, fit(messages, tools, rooms.get(entry.id)));
+  request.askForBrevity = () => {
     const reply = replies.get(entry.id);
-    const [first, ...rest] = messages;
+    const [first, ...rest] = request.messages;
     const note = reply && `This key can only write about ${Math.round(reply.most * 0.7)} words at a time. Be brief and leave out anything not asked for. Write long code or files in parts.`;
-    if (note && first?.role === 'system' && !first.content.includes(note)) messages = [{ ...first, content: `${note}\n\n${first.content}` }, ...rest];
+    if (note && first?.role === 'system' && !first.content.includes(note)) request.messages = [{ ...first, content: `${note}\n\n${first.content}` }, ...rest];
   };
-  brief();
-  const early = paceWait(entry.id, weigh(messages, tools));
+  request.askForBrevity();
+  const early = paceWait(entry.id, weigh(request.messages, request.tools));
   if (early > 500) {
     if (early > 3000) onWait?.(Math.ceil(early / 1000));
     await pause(Math.min(timeouts().retry ?? Infinity, early), signal);
   }
-  let limited = 0; // times a rate limit was waited out
-  // Puter may be waiting on its sign-in window, which must not be timed out.
-  const timed = entry.provider !== 'puter' || window.puter?.auth?.isSignedIn?.() === true;
 
-  // A stream that never says anything is asked again for the reply in one piece,
-  // which gets through proxies and antivirus tools that hold streams back.
-  let whole = false;
-  let retried = false;
-  let raw = '';
+  let written = '';
   let shown = 0;
+  const emit = (text) => {
+    request.received = true;
+    written += text;
+    const visible = stripThoughts(written);
+    if (visible.length > shown) onText(visible.slice(shown));
+    shown = visible.length;
+  };
   for (;;) {
-    const limits = timeouts();
-    // These think in silence for longer before they write.
-    const { patient, slowStart } = traits(entry.provider);
-    const idle = patient ? limits.local : limits.idle;
-    const dog = watchdog(signal, timed ? (whole ? limits.whole : patient || slowStart ? limits.local : limits.first) : 0, idle);
+    const { first, idle } = patienceFor(entry, request.whole);
+    const dog = watchdog(signal, first, idle);
     const native = [];
     let cut = false;
-    const emit = (text) => {
-      received = true;
-      raw += text;
-      const visible = stripThoughts(raw);
-      if (visible.length > shown) onText(visible.slice(shown));
-      shown = visible.length;
-    };
     try {
       await attempt(entry, settings, {
-        model: entry.model, pace: entry.id, reply: replies.get(entry.id), messages, temperature, tools, whole, signal: dog.signal, alive: dog.alive,
+        model: entry.model, pace: entry.id, reply: replies.get(entry.id), messages: request.messages, temperature, tools: request.tools, whole: request.whole, signal: dog.signal, alive: dog.alive,
         onText: emit,
         onCall: (name, args) => { native.push({ name: String(name || '').replace(/^functions\./, ''), arguments: parseArgs(args), said: args }); },
         onCut: () => { cut = true; }
       });
-      // A native call is handed on in the written form the app already reads.
-      if (native.length && !raw.includes('<tool_call')) emit(`${raw ? '\n' : ''}${native.map(({ name, arguments: args, said }) => (args ? `<tool_call>${JSON.stringify({ name, arguments: args })}</tool_call>`
-        // Not JSON, or cut short: passed on as it is, so the app asks for it again.
-        : `<tool_call>{"name":${JSON.stringify(name)},"arguments":${said}${cut ? '' : '</tool_call>'}`)).join('\n')}`);
+      if (native.length && !written.includes('<tool_call')) emit(`${written ? '\n' : ''}${writtenCalls(native, cut)}`);
       return { cut };
     } catch (error) {
-      if (signal.aborted) throw error;
-      // The reply is what is too big, not the request, so that is what shrinks.
-      const most = !received && LONGEST_REPLY.test(error.message) && /too large/i.test(error.message)
-        && Math.floor(Number(/limit:? ([\d,]+)/i.exec(error.message)?.[1].replace(/,/g, '')) * 0.9);
-      if (most >= 100 && !(replies.get(entry.id)?.most <= most)) {
-        replies.set(entry.id, { most });
-        brief();
-        onFit?.('reply');
-        continue;
-      }
-      // Too big for this key or model: sent again, smaller.
-      if (!received && (error.status === 413 || TOO_BIG.test(error.message))) {
-        const size = weigh(messages, tools);
-        const room = Math.floor(size * share(error.message));
-        const less = fit(messages, tools, room);
-        if (fitted >= 3 || weigh(less.messages, less.tools) >= size) {
-          throw new Error(`This is more than ${entry.source} accepts at once for ${entry.model}, even shortened. Send a shorter message or fewer files, or pick another model. (${error.message.slice(0, 200)})`);
-        }
-        fitted += 1;
-        rooms.set(entry.id, room);
-        ({ messages, tools } = less);
-        if (fitted === 1) onFit?.();
-        continue;
-      }
-      // A limit with a stated wait is sat out, not shown as a failure.
-      if (!dog.stalled() && !received && error.wait > 0 && error.wait <= 65000 && limited < 4) {
-        limited += 1;
-        onWait?.(Math.ceil(error.wait / 1000));
-        await pause(Math.min(limits.retry ?? Infinity, error.wait + 500), signal);
-        continue;
-      }
-      // A wait this long is a daily limit, and asking again only uses up more of it.
-      if (error.wait > 65000) {
-        const minutes = Math.ceil(error.wait / 60000);
-        const kind = /per day|\b[RT]PD\b/i.test(error.message) ? 'daily limit' : 'limit';
-        throw new Error(`${entry.source}'s ${kind} for ${entry.model} is used up. It frees up in about ${minutes >= 90 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`}. Other models have limits of their own, so you can switch and carry on.`);
-      }
-      // An overloaded provider often answers a moment later.
-      if (!dog.stalled() && !received && BUSY.has(error.status)) {
-        if (retried) throw new Error(`${error.message} ${entry.source} is busy or out of quota: try again shortly or pick a lighter model.`);
-        retried = true;
-        await pause(limits.retry ?? 2000, signal);
-        continue;
-      }
-      if (!dog.stalled()) throw error;
-      if (received) throw new Error('The reply stopped partway: the model went silent. Try Regenerate.');
-      if (whole) throw new Error(`No reply from ${entry.source}. Check your connection, key and model ID, or any VPN or antivirus that filters web traffic.`);
-      whole = true;
+      await recover(error, request, dog.stalled());
     } finally {
       dog.done();
     }
