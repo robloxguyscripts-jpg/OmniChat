@@ -132,7 +132,7 @@ The builds are made and launch-tested by [GitHub Actions](.github/workflows/buil
 - **Shortcuts that follow updates:** each start creates or repairs a shortcut: Desktop and Start menu on Windows, Desktop on macOS, Desktop and app menu on Linux. On Windows an older copy never takes the shortcut from a newer one
 - On macOS, use `Cmd` wherever this page says `Ctrl`
 - Keep running in the tray (Windows and macOS), or pin the window on top. Closing the window offers **Minimize to tray** or **Quit**
-- **Spotify player (Windows and macOS only, Linux is not supported):** while the Spotify app is open, a small player at the foot of the sidebar shows the song and lets you play, pause and skip. No Spotify sign-in; macOS asks once for permission. Turn it off under Toolbox, App
+- **Spotify player (Windows and macOS only, Linux is not supported):** while the Spotify app is open, a small player at the foot of the sidebar shows the cover, song and artist and lets you play, pause, skip and move within the song. No Spotify sign-in; macOS asks once for permission. Turn it off under Toolbox, App
 - **Backup and restore** chats, prompts, rankings and preferences in one file, with API keys only if you choose
 - **One-click updates:** the **Update** button downloads the new release from GitHub, checks its SHA-256 and restarts into it on Windows, macOS and Linux. The `.deb` install asks for your password. A copy that cannot replace itself, such as one run from the disk image, opens the releases page instead
 
@@ -260,6 +260,7 @@ OmniChat/
 
 ## Privacy and limitations
 
+- On macOS the Spotify player fetches each song's cover from Spotify's image host. On Windows the cover comes from the system.
 - Chats, projects, settings and API keys are stored on your computer, as are the copies kept for **Undo**.
 - With a local model, your messages stay on your computer. Web search and other tools still use the internet if the model calls them.
 - The app's page never holds your API keys, only a stand-in: the real key is added as a request leaves, and only to that provider.

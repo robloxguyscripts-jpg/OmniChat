@@ -366,7 +366,7 @@ async function run(win) {
 
   // The Spotify player: away until Spotify opens, then shows and controls it.
   if (process.platform === 'linux') {
-    check('Linux says Spotify is not supported', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const t=$('.toolbox').innerText;$('#toolClose').click();return !$('.spotify') && t.includes('Linux is not supported')`));
+    check('Linux says Spotify is not supported', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const t=$('#toolBody').textContent;$('#toolClose').click();return !$('.spotify') && t.includes('Linux is not supported')`));
   } else {
     check('the Spotify player is away while Spotify is closed', await js(`return !!$('.spotify') && $('.spotify').offsetHeight===0 && $('.spotify').inert`));
     music.running = true;
@@ -375,6 +375,36 @@ async function run(win) {
     check('it shows what is playing, as plain text', await js(`const s=$('.spotify');return s.classList.contains('open') && !s.inert && s.offsetHeight>60 && $('.spotify-text b').textContent==='<b>Song</b>' && $('[data-spotify="toggle"]').title==='Pause' && s.innerText.includes('0:30') || s.outerHTML`));
     await js(`$('[data-spotify="toggle"]').click();await wait(300);$('[data-spotify="next"]').click();await wait(300)`);
     check('its buttons reach Spotify', music.asked.join() === 'toggle,next' && await js(`return $('[data-spotify="toggle"]').title`) === 'Play' || music.asked);
+    // Moving within the song: by the bar, the keys and the two quiet buttons.
+    music.asked.length = 0;
+    const barAt = () => js(`return Number($('.spotify-line input').value)`);
+    await js(`const b=$('.spotify-line input');b.value=90;b.dispatchEvent(new Event('input'));b.dispatchEvent(new Event('change'));await wait(400)`);
+    check('dragging the bar jumps in the song', music.asked.join() === 'seek 90' && await barAt() === 90 || [music.asked, await barAt()]);
+    await js(`const b=$('.spotify-line input');for(let i=0;i<2;i++)b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}));await wait(600)`);
+    check('arrow keys move 10 seconds, as one jump', music.asked.join() === 'seek 90,seek 70' || music.asked);
+    await js(`$('[data-step="10"]').click();await wait(600)`);
+    check('so does the forward button, which stays out of sight', music.asked.at(-1) === 'seek 80' && await js(`return getComputedStyle($('[data-step="10"]')).opacity`) === '0' || music.asked);
+    music.refuses = true;
+    await js(`const b=$('.spotify-line input');b.value=10;b.dispatchEvent(new Event('input'));b.dispatchEvent(new Event('change'));await wait(400)`);
+    check('a refused jump goes back', await barAt() === 80 || await barAt());
+    music.refuses = false;
+
+    // The cover: a logo without one, a picture with one, a new one per song.
+    check('without a cover the logo shows', await js(`return !$('.spotify-cover img') && !!$('.spotify-cover .ph-spotify-logo')`));
+    const dot = (colour) => js(`const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.fillStyle='${colour}';x.fillRect(0,0,8,8);return c.toDataURL()`);
+    [music.cover, music.title] = [await dot('teal'), 'Second song'];
+    await wait(4500);
+    await shot('spotify-cover');
+    check('the cover shows with its song', await js(`const i=$$('.spotify-cover img');return i.length===1 && i[0].src===${JSON.stringify(music.cover)} && i[0].naturalWidth===8 && $('.spotify-text b').textContent==='Second song'`));
+    music.covers = 0;
+    await wait(3500);
+    check('and is not asked for again while it plays', music.covers === 0 || music.covers);
+    [music.cover, music.title] = [await dot('orange'), 'Third song'];
+    await wait(4500);
+    check('a new song brings its own cover', await js(`const i=$$('.spotify-cover img');return i.length===1 && i[0].src===${JSON.stringify(music.cover)}`));
+    [music.cover, music.title] = ['', 'Fourth song'];
+    await wait(5000);
+    check('and one without a cover gets the logo back', await js(`return !$('.spotify-cover img')`));
     check('it can be turned off and on', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const c=$('[data-pref="spotify"]');c.click();await wait(900);const off=!$('.spotify').classList.contains('open');c.click();await wait(900);$('#toolClose').click();return off && $('.spotify').classList.contains('open')`));
     music.running = false;
     await wait(2500);
@@ -736,7 +766,13 @@ setTimeout(() => { console.log('HARNESS FAIL timed out'); app.exit(1); }, 420000
 const music = { supported: true, running: false, playing: true, title: '<b>Song</b>', artist: 'Band', position: 30, duration: 120, asked: [] };
 require(path.join(root, 'spotify.js')).createSpotify = () => ({
   state: async () => music,
-  control: async (action) => { music.asked.push(action); if (action === 'toggle') music.playing = !music.playing; return music; },
+  control: async (action, seconds) => {
+    music.asked.push(action === 'seek' ? `seek ${seconds}` : action);
+    if (action === 'toggle') music.playing = !music.playing;
+    if (action === 'seek' && !music.refuses) music.position = seconds;
+    return action === 'seek' ? { ...music, sought: !music.refuses } : music;
+  },
+  cover: async () => { music.covers = (music.covers || 0) + 1; return music.cover || ''; },
   stop() {}
 });
 require(path.join(root, 'main.js'));

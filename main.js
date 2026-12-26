@@ -445,7 +445,8 @@ handleWindowControl('file:answer', (_win, id, yes) => {
 const askForTool = (details) => (details.code && mainWindow?.isVisible() && !mainWindow.isMinimized() ? propose(details) : askUser(details));
 handleWindowControl('app:version', () => app.getVersion());
 handleWindowControl('spotify:state', () => spotify.state());
-handleWindowControl('spotify:control', (_win, action) => spotify.control(String(action)));
+handleWindowControl('spotify:control', (_win, action, seconds) => spotify.control(String(action), seconds));
+handleWindowControl('spotify:cover', () => spotify.cover());
 handleWindowControl('window:size', (_window, size, scale) => {
   sizing = { size: String(size), scale: Number(scale) };
   resize();

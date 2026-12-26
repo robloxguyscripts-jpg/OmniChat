@@ -25,6 +25,26 @@ app.whenReady().then(async () => {
     await mac.control('quit" & do shell script "x');
     check('only known actions are sent', !ran.some((r) => /shell script/.test(r)) || ran);
 
+    ran.length = 0;
+    const jumped = await mac.control('seek', 42.7);
+    check('macOS jumps within the song and no further', ran.some((r) => r.includes('set player position to 1\n')) && jumped.sought === false || ran);
+    ran.length = 0;
+    for (const bad of ['5" & do shell script "x', NaN, Infinity, null, undefined, {}]) await mac.control('seek', bad);
+    check('a position that is not a number is never sent', !ran.some((r) => /player position to/.test(r)) || ran);
+
+    // Covers on macOS come from Spotify's image host alone.
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(20)]);
+    let address = 'https://i.scdn.co/image/abc', body = png;
+    const fetched = [];
+    const art = createSpotify({ platform: 'darwin', exec: async (file) => (file.endsWith('pgrep') ? '1' : address), get: async (url) => { fetched.push(url); return new Response(body); } });
+    check('a cover is passed on as a picture', (await art.cover()).startsWith('data:image/png;base64,iVBORw'));
+    body = Buffer.from('<svg onload=alert(1)>');
+    check('anything but a picture is dropped', await art.cover() === '');
+    fetched.length = 0;
+    for (address of ['http://i.scdn.co/a', 'https://i.scdn.co.evil.example/a', 'https://evilscdn.co/a', 'file:///etc/passwd', '']) await art.cover();
+    check('no other address is fetched', fetched.length === 0 || fetched);
+    check('Linux has no covers', await createSpotify({ platform: 'linux' }).cover() === '');
+
     // Windows, with a stand-in for the helper.
     let helpers = 0, running = true, killed = 0;
     const start = () => {
@@ -41,6 +61,7 @@ app.whenReady().then(async () => {
     listed = 'Spotify.exe  123';
     const answers = await Promise.all([windows.state(), windows.control('toggle')]);
     check('one helper answers in order', helpers === 1 && answers[0].title === 'get' && answers[1].title === 'toggle' || [helpers, answers]);
+    check('Windows is sent one plain number', (await windows.control('seek', 61.234)).title === 'seek 61.2' && (await windows.control('seek', -5)).title === 'seek 0.0' && (await windows.control('seek', '1; calc')).title === 'get');
     running = false;
     await windows.state();
     check('the helper ends with Spotify', killed === 1);

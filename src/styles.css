@@ -180,7 +180,10 @@ kbd {
 .spotify-clip { min-height: 0; overflow: hidden; }
 .spotify-card { padding: 10px 10px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: var(--edge); }
 .spotify-top { display: flex; align-items: center; gap: 9px; }
-.spotify-top > i { flex: none; font-size: 22px; color: var(--accent); }
+.spotify-cover { position: relative; flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; overflow: hidden; background: var(--hover); box-shadow: var(--edge); }
+.spotify-cover i { font-size: 22px; color: var(--accent); }
+.spotify-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; scale: 1.08; transition: opacity calc(0.5s * var(--t)) var(--ease), scale calc(0.5s * var(--t)) var(--spring); }
+.spotify-cover img.in { opacity: 1; scale: 1; }
 .spotify-text { flex: 1; min-width: 0; }
 .spotify-text > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .spotify-text b { font-size: 12.5px; font-weight: 600; }
@@ -193,11 +196,21 @@ kbd {
 .spotify-top s:nth-child(2) { animation-delay: calc(-0.4s * var(--t)) !important; }
 .spotify-top s:nth-child(3) { animation-delay: calc(-0.7s * var(--t)) !important; }
 @keyframes spotify-bar { from { scale: 1 0.25; } to { scale: 1 1; } }
-.spotify-line { height: 3px; margin-top: 9px; border-radius: 3px; overflow: hidden; background: var(--hover); }
-.spotify-line s { display: block; height: 100%; background: var(--accent); scale: 0 1; transform-origin: left; transition: scale calc(1.5s * var(--t)) linear; }
+.spotify-line { position: relative; height: 3px; margin-top: 10px; border-radius: 3px; background: var(--hover); }
+.spotify-line s { display: block; height: 100%; border-radius: 3px; background: var(--accent); scale: 0 1; transform-origin: left; transition: scale calc(1.5s * var(--t)) linear; }
+.spotify-line.jump s { transition: scale calc(0.12s * var(--t)) var(--ease); }
+/* The bar to drag: invisible and taller than the line, with a dot on hover. */
+.spotify-line input { position: absolute; inset: -7px 0; width: 100%; height: 17px; margin: 0; appearance: none; background: none; cursor: pointer; outline-offset: 0; border-radius: 6px; }
+.spotify-line input::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text); scale: 0; transition: scale calc(0.2s * var(--t)) var(--spring); }
+.spotify-line input:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { scale: 1; }
 .spotify-row { display: flex; align-items: center; justify-content: center; gap: 2px; }
-.spotify-row small { flex: 1; font: 10.5px var(--mono); color: var(--faint); }
-.spotify-row small:last-child { text-align: right; }
+.spotify-side { flex: 1; min-width: 0; display: grid; align-items: center; }
+.spotify-side:last-child { justify-items: end; }
+.spotify-side > * { grid-area: 1 / 1; transition: opacity calc(0.2s * var(--t)) var(--ease); }
+.spotify-side small { font: 10.5px var(--mono); color: var(--faint); }
+.spotify-side button { opacity: 0; }
+.spotify-row:is(:hover, :has(:focus-visible)) .spotify-side button { opacity: 1; }
+.spotify-row:is(:hover, :has(:focus-visible)) .spotify-side small { opacity: 0; }
 .spotify.idle .spotify-line, .spotify.idle .spotify-row { display: none; }
 .spotify.idle .spotify-card { padding-bottom: 10px; }
 .sidebar-foot { border-top: 1px solid var(--line); padding-top: 8px; }
