@@ -365,6 +365,8 @@ async function run(win) {
     return first.name==='a' && more.length===1 && more[0].name==='b' && short[0].content.length<3000 && short[1].content===big && short[3].content===big`) === true);
 
   // Escape closes whichever dialog is open, and leaves a running reply alone.
+  // A Linux machine without a keyring opens that question first, on top.
+  await js(`$('#keyringOverlay').classList.remove('open');`);
   check('Escape closes every dialog', await js(`const left=[];for(const d of $$('.overlay')){if(['dropOverlay','closeOverlay','keyringOverlay'].includes(d.id))continue;d.classList.add('open');document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(d.classList.contains('open')){left.push(d.id);d.classList.remove('open');}}return left.length===0 || left`));
   check('code that mentions a null character can be attached', await js(`const give=async(text)=>{const t=new DataTransfer();t.items.add(new File([text],'a.py',{type:'text/x-python'}));document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:t,bubbles:true}));await wait(400);const n=$$('#attachments figure').length;$$('#attachments figure button').forEach((b)=>b.click());return n;};return [await give('end = '+String.fromCharCode(34,92,48,34)),await give('a'+String.fromCharCode(0)+'b')].join()`) === '1,0');
   // A key that cannot be stored is never left in the page's storage.
@@ -385,6 +387,10 @@ async function run(win) {
     check('Linux says Spotify is not supported', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const t=$('#toolBody').textContent;$('#toolClose').click();return !$('.spotify') && t.includes('Linux is not supported')`));
   } else {
     check('the Spotify player is away while Spotify is closed', await js(`return !!$('.spotify') && $('.spotify').offsetHeight===0 && $('.spotify').inert`));
+    // A build machine may have no sound device, where a real capture can hang,
+    // and Windows ones ask for reduced motion, which rightly stops the lines.
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await js(`window.trueDisplay=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getDisplayMedia=async()=>{throw new Error('no sound device in tests')};`);
     music.running = true;
     await wait(7500);
     await shot('spotify');
@@ -441,7 +447,8 @@ async function run(win) {
       const mean=(l)=>l.reduce((a,b)=>a+b,0)/l.length;return {ran,off,live,after,asked,hidden:document.hidden,on:mean(on),rest:mean(rest),high}`);
     if (!lines.ran) console.log('SKIP the lines with live sound: no audio clock here');
     else check('the lines move with the beat, and stop when turned off', lines.off && lines.live && !lines.after && lines.asked === 1 && lines.on - lines.rest > 0.15 && lines.high < 0.3 || lines);
-    check('no other page part can listen to the computer', await js(`return navigator.mediaDevices.getDisplayMedia({video:true,audio:true}).then((s)=>{s.getTracks().forEach((t)=>t.stop());return 'allowed'},()=>true)`));
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+    check('no other page part can listen to the computer', await js(`navigator.mediaDevices.getDisplayMedia=window.trueDisplay;return navigator.mediaDevices.getDisplayMedia({video:true,audio:true}).then((s)=>{s.getTracks().forEach((t)=>t.stop());return 'allowed'},()=>true)`));
     check('it can be turned off and on', await js(`const {openToolbox}=await import('/src/extras.js');openToolbox('app');await wait(300);const c=$('[data-pref="spotify"]');c.click();await wait(900);const off=!$('.spotify').classList.contains('open');c.click();await wait(900);$('#toolClose').click();return off && $('.spotify').classList.contains('open')`));
     music.running = false;
     await wait(2500);
